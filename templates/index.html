@@ -14,7 +14,7 @@
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-icon">S<span>·</span></span><div><strong>STV</strong><small>MODEL WORKBENCH</small></div></div>
-    <div class="top-right"><span class="status-dot"></span> Scientific model explorer <span class="version">STV v2</span></div>
+    <div class="top-right"><span class="status-dot"></span> Scientific model explorer <span id="checker-version" class="version">STV v2</span></div>
   </header>
   <main class="shell">
     <aside class="sidebar">
@@ -32,9 +32,17 @@
       </label>
       <button id="open-editor" class="button secondary editor-button" type="button">✎ &nbsp; Edit specification</button>
       <p id="model-source" class="formula-help" role="status">Load a file or write a specification in the editor.</p>
-      <div class="field-label">MODEL CHECKER <span>AVAILABLE</span></div>
-      <div class="checker"><span class="checker-icon">⌘</span><span><strong>STV v2</strong><small>Strategic Verifier</small></span><span class="check">✓</span></div>
-      <label class="option"><input id="epsilon" type="checkbox"><span>Add epsilon transitions</span></label>
+      <label class="field-label" for="checker-select">MODEL CHECKER <span>AVAILABLE</span></label>
+      <select id="checker-select" class="checker-select"><option value="v2">STV v2</option><option value="v1">STV v1</option></select>
+      <div id="v2-generation-options"><label class="option"><input id="epsilon" type="checkbox"><span>Add epsilon transitions</span></label></div>
+      <div id="v1-generation-options" hidden>
+        <label class="option"><input id="reduce" type="checkbox"><span>Generate a reduced model (partial-order reduction)</span></label>
+        <div id="reduction-options" hidden>
+          <label class="field-label" for="reduction-vars">VARIABLES TO PRESERVE</label>
+          <textarea id="reduction-vars" rows="3" placeholder="Variable names, separated by commas or spaces"></textarea>
+          <p class="formula-help">Formula variables are filled in automatically; include any additional variables to preserve. Reduction is experimental and may not preserve equivalence.</p>
+        </div>
+      </div>
       <button id="generate" class="button primary" disabled>Generate models <span>→</span></button>
 
       <div class="section-title verify-title"><span>VERIFICATION</span><span class="section-index">02</span></div>
@@ -42,12 +50,18 @@
       <label class="field-label" for="formula">FORMULA TO VERIFY</label>
       <textarea id="formula" rows="4" placeholder="Load or write a specification to edit its formula" disabled aria-describedby="formula-help"></textarea>
       <p id="formula-help" class="formula-help">Enter the expression without the FORMULA: prefix.</p>
-      <fieldset class="verification-options">
+      <fieldset id="v2-verification-options" class="verification-options">
         <legend>VERIFICATION OPTIONS</legend>
         <label class="option"><input id="on-the-fly" type="checkbox"><span>Verify on the fly</span></label>
         <label class="option"><input id="counterexample" type="checkbox"><span>Generate a counterexample on failure</span></label>
         <label class="option"><input id="natural-strategy" type="checkbox"><span>Generate a natural strategy</span></label>
         <p class="formula-help">Normal verification generates models. On-the-fly verification does not produce graphs. Natural strategies require the global model and cannot be combined with on-the-fly verification.</p>
+      </fieldset>
+      <fieldset id="v1-verification-options" class="verification-options" hidden>
+        <legend>VERIFICATION METHOD</legend>
+        <label class="field-label" for="algorithm">ALGORITHM</label>
+        <select id="algorithm" class="checker-select"><option value="fixpoint">Fixpoint approximations</option><option value="domino">Domino DFS</option></select>
+        <p class="formula-help">Both methods support single-agent coalitions. Domino DFS supports reachability only. Fixpoint results may be inconclusive.</p>
       </fieldset>
       <button id="verify" class="button secondary" disabled><span class="verify-icon">◇</span> Verify formula</button>
       <div id="result" class="result" role="status" hidden></div>

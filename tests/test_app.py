@@ -1,12 +1,12 @@
 import io
-import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app import CHECKER, MAX_FORMULA_SIZE, MAX_INPUT_SIZE, MAX_OUTPUT_SIZE, ROOT, ModelError, app, extract_formula, parse_graph, run_checker
+from app import CHECKER, CHECKER_V1, MAX_FORMULA_SIZE, MAX_INPUT_SIZE, MAX_OUTPUT_SIZE, ROOT, ModelError, app, extract_formula, parse_graph, run_checker
 
 
 SAMPLE = Path(__file__).resolve().parents[1] / "model_checkers" / "stv_v2" / "sample_input" / "Voters1Candidates2.txt"
@@ -121,6 +121,35 @@ class RequestTests(unittest.TestCase):
             b"model", True, "x", on_the_fly=True, epsilon=True, counterexample=True, natural_strategy=False
         )
 
+    def test_v1_option_validation(self):
+        for options in (
+            {"checker": "bad"}, {"checker": "v1", "epsilon": "1"},
+            {"checker": "v1", "algorithm": "bad"}, {"checker": "v1", "reduce": "yes"},
+            {"checker": "v1", "reduce": "1", "reduction_vars": "not-valid"},
+            {"checker": "v1", "reduction_vars": "x"},
+            {"checker": "v2", "reduce": "1"},
+        ):
+            with self.subTest(options=options):
+                self.assertEqual(self.upload(b"model", "verify", formula="x", **options).status_code, 400)
+
+    def test_v1_inconclusive_is_not_false(self):
+        def fake_run(command, **kwargs):
+            workdir = Path(kwargs["cwd"])
+            (workdir / "model-GlobalModel.dot").write_text('digraph G { "0"; }')
+            (workdir / "model-LocalModel_A.dot").write_text('digraph G { "0"; }')
+            kwargs["stdout"].write(
+                b"Upper approximation (perfect information): True; time: 0.1s\n"
+                b"Lower approximation (imperfect information): False; time: 0.1s\nVerdict: inconclusive\n"
+            )
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch("app.subprocess.run", side_effect=fake_run):
+            response = self.upload(b"model", "verify", formula="x", checker="v1")
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.json["result"])
+        self.assertIn("Upper approximation", response.json["verification_details"])
+        self.assertTrue(response.json["graphs"][0]["nodes"][0]["data"]["initial"])
+
     def test_warning_alone_is_not_a_counterexample(self):
         def fake_run(command, **kwargs):
             kwargs["stdout"].write(b"Verification result: FALSE\nWarning: deadlock\n")
@@ -145,7 +174,7 @@ class RequestTests(unittest.TestCase):
         self.assertIn(warning, logs.output[0])
 
 
-@unittest.skipUnless(os.name == "posix" and CHECKER.is_file(), "Requires the Linux STV checker")
+@unittest.skipUnless(sys.platform.startswith("linux") and CHECKER.is_file(), "Requires the Linux STV checker")
 class CheckerIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -269,6 +298,54 @@ class CheckerIntegrationTests(unittest.TestCase):
         self.assertEqual(result["natural_strategy"], "No natural strategy present.")
         self.assertTrue(any("without outgoing transitions" in warning for warning in result["warnings"]))
         self.assertFalse(any("config.txt" in warning for warning in result["warnings"]))
+
+
+@unittest.skipUnless(CHECKER_V1.is_file(), "Requires the STV v1 Python archive")
+class V1IntegrationTests(unittest.TestCase):
+    def test_generation_and_both_verification_methods(self):
+        sample = SAMPLE.read_bytes()
+        generated = run_checker(sample, False, checker="v1")
+        self.assertEqual([graph["name"] for graph in generated["graphs"]], ["Global model", "Coercer1", "Voter1"])
+        for graph in generated["graphs"]:
+            self.assertEqual([node["data"]["id"] for node in graph["nodes"] if node["data"]["initial"]], ["0"])
+        for algorithm in ("fixpoint", "domino"):
+            with self.subTest(algorithm=algorithm):
+                verified = run_checker(sample, True, checker="v1", algorithm=algorithm)
+                self.assertIs(verified["result"], False)
+                self.assertIn("approximation" if algorithm == "fixpoint" else "Domino DFS", verified["verification_details"])
+                verified = run_checker(sample, True, "<<Voter1>><>((Voter1_vote == 1))", checker="v1", algorithm=algorithm)
+                self.assertIs(verified["result"], True)
+                self.assertTrue(any(edge["data"]["kind"] == "strategy" for edge in verified["graphs"][0]["edges"]))
+
+    def test_formula_override_and_reduction_with_formula_before_agents(self):
+        sample = SAMPLE.read_bytes()
+        agents, original_formula = sample.split(b"FORMULA:", 1)
+        sample = b"FORMULA:" + original_formula.strip() + b"\n\n" + agents
+        formula = "<<Coercer1>><>((Voter1_vote == 99))"
+        with app.test_client() as client:
+            data = {
+                "file": (io.BytesIO(sample), "model.txt"), "action": "verify",
+                "checker": "v1", "formula": formula, "algorithm": "domino",
+                "reduce": "1", "reduction_vars": "Voter1_vote",
+            }
+            response = client.post("/api/models", data=data)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertIs(response.json["result"], False)
+        self.assertTrue(response.json["graphs"][0]["nodes"][0]["data"]["initial"])
+
+    def test_missing_formula_variables_are_reported(self):
+        with self.assertRaisesRegex(ModelError, "must include every formula variable"):
+            run_checker(SAMPLE.read_bytes(), False, checker="v1", reduce=True, reduction_vars=["Voter1_vote"])
+
+    def test_reduced_generation_uses_edited_formula(self):
+        formula = "<<Voter1>><>((Voter1_vote == 1))"
+        with app.test_client() as client:
+            response = client.post("/api/models", data={
+                "file": (io.BytesIO(SAMPLE.read_bytes()), "model.txt"), "action": "generate",
+                "checker": "v1", "formula": formula, "reduce": "1", "reduction_vars": "Voter1_vote",
+            })
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json["formula"], formula)
 
 
 if __name__ == "__main__":

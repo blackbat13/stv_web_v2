@@ -10,6 +10,10 @@ const errorBox = document.querySelector("#error");
 const warningsBox = document.querySelector("#checker-warnings");
 const details = document.querySelector("#details");
 const formulaInput = document.querySelector("#formula");
+const checkerSelect = document.querySelector("#checker-select");
+const algorithmSelect = document.querySelector("#algorithm");
+const reduceOption = document.querySelector("#reduce");
+const reductionVarsInput = document.querySelector("#reduction-vars");
 const epsilonOption = document.querySelector("#epsilon");
 const onTheFlyOption = document.querySelector("#on-the-fly");
 const counterexampleOption = document.querySelector("#counterexample");
@@ -42,6 +46,7 @@ let cy = null;
 let adjustLoops = null;
 let naturalStrategyText = "";
 let counterexampleText = "";
+let previousFormulaVariables = [];
 
 function showError(message) {
   errorBox.textContent = message;
@@ -56,6 +61,10 @@ function setBusy(busy) {
   formulaInput.disabled = busy || !hasSpecification;
   generateButton.disabled = busy || !hasSpecification;
   verifyButton.disabled = busy || !hasSpecification || !formulaInput.value.trim();
+  checkerSelect.disabled = busy;
+  algorithmSelect.disabled = busy;
+  reduceOption.disabled = busy;
+  reductionVarsInput.disabled = busy || !reduceOption.checked;
   epsilonOption.disabled = busy;
   onTheFlyOption.disabled = busy || naturalStrategyOption.checked;
   counterexampleOption.disabled = busy;
@@ -116,6 +125,15 @@ function formatRunTime(seconds) {
 function extractFormula(specification) {
   const match = specification.match(/^[ \t]*FORMULA[ \t]*:[ \t]*([\s\S]*?)(?=^[ \t]*Agent[ \t]+[^\r\n:]+[ \t]*:|(?![\s\S]))/m);
   return match ? match[1].trim() : "";
+}
+
+function updateReductionVariables() {
+  const expression = formulaInput.value.replace(/#[^\n]*/g, "")
+    .replace(/^[\s\S]*?<\s*<[\s\S]*?>\s*>\s*(?:<\s*>|\[\s*\]|FG|GF|F|G)/, "");
+  const variables = [...new Set(expression.match(/[A-Za-z_][A-Za-z_0-9]*/g) || [])];
+  const extras = reductionVarsInput.value.split(/[\s,]+/).filter(name => name && !previousFormulaVariables.includes(name));
+  reductionVarsInput.value = [...new Set([...variables, ...extras])].join(", ");
+  previousFormulaVariables = variables;
 }
 
 function showOutput(title, text) {
@@ -338,16 +356,27 @@ async function submit(action) {
   clearVerification();
   if (action === "generate") document.querySelector("#generation-time").textContent = "—";
   setBusy(true);
-  const onTheFly = action === "verify" && onTheFlyOption.checked;
+  const isV1 = checkerSelect.value === "v1";
+  const onTheFly = !isV1 && action === "verify" && onTheFlyOption.checked;
   const body = new FormData();
   body.append("file", specification, "model.txt");
   body.append("action", action);
-  body.append("epsilon", epsilonOption.checked ? "1" : "0");
+  body.append("checker", isV1 ? "v1" : "v2");
+  if (isV1) {
+    body.append("reduce", reduceOption.checked ? "1" : "0");
+    if (reduceOption.checked) body.append("reduction_vars", reductionVarsInput.value);
+    if ((action === "verify" || reduceOption.checked) && formulaInput.value.trim()) body.append("formula", formulaInput.value);
+    if (action === "verify") body.append("algorithm", algorithmSelect.value);
+  } else {
+    body.append("epsilon", epsilonOption.checked ? "1" : "0");
+  }
   if (action === "verify") {
-    body.append("formula", formulaInput.value);
-    body.append("on_the_fly", onTheFly ? "1" : "0");
-    body.append("counterexample", counterexampleOption.checked ? "1" : "0");
-    body.append("natural_strategy", naturalStrategyOption.checked ? "1" : "0");
+    if (!isV1) {
+      body.append("formula", formulaInput.value);
+      body.append("on_the_fly", onTheFly ? "1" : "0");
+      body.append("counterexample", counterexampleOption.checked ? "1" : "0");
+      body.append("natural_strategy", naturalStrategyOption.checked ? "1" : "0");
+    }
   }
   try {
     const response = await fetch("/api/models", { method: "POST", body });
@@ -376,11 +405,16 @@ async function submit(action) {
     }
     resultBox.hidden = action !== "verify";
     if (action === "verify") {
-      resultBox.className = `result ${data.result ? "success" : "negative"}`;
-      resultBox.textContent = data.result
-        ? onTheFly ? "TRUE · Verified on the fly; no strategy graph was generated." : "TRUE · Strategy found. Red transitions mark the strategy in the global model."
-        : "FALSE · No strategy found for this formula.";
-      if (!data.result && counterexampleOption.checked && !data.counterexample) {
+      resultBox.className = `result ${data.result === true ? "success" : "negative"}`;
+      resultBox.textContent = data.result === null
+        ? "INCONCLUSIVE · The approximations disagree."
+        : data.result
+          ? onTheFly ? "TRUE · Verified on the fly; no strategy graph was generated."
+            : isV1 ? "TRUE · Red transitions mark a validated strategy when available."
+              : "TRUE · Strategy found. Red transitions mark the strategy in the global model."
+          : "FALSE · No strategy found for this formula.";
+      if (data.verification_details) resultBox.textContent += `\n${data.verification_details}`;
+      if (!isV1 && data.result === false && counterexampleOption.checked && !data.counterexample) {
         resultBox.textContent += " STV did not report a counterexample.";
       }
       naturalStrategyText = data.natural_strategy || "";
@@ -417,6 +451,7 @@ fileInput.addEventListener("change", async () => {
     specificationChanged = false;
     reset();
     formulaInput.value = extractFormula(text);
+    updateReductionVariables();
   } catch (error) {
     showError(error instanceof TypeError ? "The specification file must be UTF-8 text." : `Could not load file: ${error.message}`);
   } finally {
@@ -434,6 +469,7 @@ document.querySelector("#done-editing").addEventListener("click", () => editorDi
 editorDialog.addEventListener("close", () => {
   if (specificationChanged) {
     formulaInput.value = extractFormula(specificationEditor.getValue());
+    updateReductionVariables();
     specificationChanged = false;
   }
   setBusy(false);
@@ -453,9 +489,32 @@ specificationEditor.on("change", () => {
     : "Specification written in the editor. Changes last until the page is reloaded.";
 });
 formulaInput.addEventListener("input", () => {
-  clearVerification();
+  updateReductionVariables();
+  if (checkerSelect.value === "v1" && reduceOption.checked) reset(true);
+  else clearVerification();
   showError("");
   details.textContent = "Select an element in the graph to see its details.";
+  setBusy(false);
+});
+checkerSelect.addEventListener("change", () => {
+  const isV1 = checkerSelect.value === "v1";
+  document.querySelector("#checker-version").textContent = isV1 ? "STV v1" : "STV v2";
+  document.querySelector("#v1-generation-options").hidden = !isV1;
+  document.querySelector("#v1-verification-options").hidden = !isV1;
+  document.querySelector("#v2-generation-options").hidden = isV1;
+  document.querySelector("#v2-verification-options").hidden = isV1;
+  updateReductionVariables();
+  reset(true);
+});
+reduceOption.addEventListener("change", () => {
+  document.querySelector("#reduction-options").hidden = !reduceOption.checked;
+  updateReductionVariables();
+  reset(true);
+});
+reductionVarsInput.addEventListener("input", () => reset(true));
+algorithmSelect.addEventListener("change", () => {
+  clearVerification();
+  showError("");
   setBusy(false);
 });
 epsilonOption.addEventListener("change", () => reset(true));

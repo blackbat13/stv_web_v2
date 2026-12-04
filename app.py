@@ -1,6 +1,7 @@
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -12,6 +13,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 ROOT = Path(__file__).resolve().parent
 CHECKER = ROOT / "model_checkers" / "stv_v2" / "stv"
+CHECKER_V1 = ROOT / "model_checkers" / "stv_v1" / "stv.pyz"
 MAX_INPUT_SIZE = 2 * 1024 * 1024
 MAX_DOT_SIZE = 25 * 1024 * 1024
 MAX_FORMULA_SIZE = 32 * 1024
@@ -35,7 +37,7 @@ def dot_text(value):
     return value.replace(r"\n", "\n").replace(r"\"", '"').replace(r"\\", "\\")
 
 
-def parse_graph(path, name, kind):
+def parse_graph(path, name, kind, *, checker="v2"):
     if path.stat().st_size > MAX_DOT_SIZE:
         raise ModelError(f"The {name} graph is too large to display.")
     try:
@@ -55,9 +57,10 @@ def parse_graph(path, name, kind):
                 "id": node_id,
                 "label": node_id,
                 "details": dot_text(node.get_label()) or node_id,
-                # STV numbers each initial local state 0 and hashes global states as local IDs separated by semicolons.
                 "initial": (kind == "local" and node_id == "0") or (
-                    kind == "global" and re.fullmatch(r"(?:0;)+", node_id) is not None
+                    kind == "global" and (
+                        node_id == "0" if checker == "v1" else re.fullmatch(r"(?:0;)+", node_id) is not None
+                    )
                 ),
             }
         })
@@ -90,29 +93,61 @@ def extract_formula(specification):
     return match.group(1).strip() if match else ""
 
 
-def run_checker(content, verify, formula=None, *, on_the_fly=False, epsilon=False, counterexample=False, natural_strategy=False):
+def replace_formula(specification, formula):
+    pattern = r"^[ \t]*FORMULA[ \t]*:[ \t]*.*?(?=^[ \t]*Agent[ \t]+[^\r\n:]+[ \t]*:|\Z)"
+    replacement = f"FORMULA: {formula}\n\n"
+    if re.search(pattern, specification, re.MULTILINE | re.DOTALL):
+        return re.sub(pattern, lambda _: replacement, specification, count=1, flags=re.MULTILINE | re.DOTALL)
+    return specification.rstrip() + "\n\n" + replacement
+
+
+def run_checker(content, verify, formula=None, *, on_the_fly=False, epsilon=False, counterexample=False,
+                natural_strategy=False, checker="v2", algorithm="fixpoint", reduce=False, reduction_vars=()):
+    if checker not in {"v1", "v2"}:
+        raise ModelError("Unknown model checker.")
+    if checker == "v1" and (on_the_fly or epsilon or counterexample or natural_strategy):
+        raise ModelError("The selected options are not supported by STV v1.")
+    if checker == "v2" and (reduce or reduction_vars or algorithm != "fixpoint"):
+        raise ModelError("The selected options are only supported by STV v1.")
+    if algorithm not in {"fixpoint", "domino"}:
+        raise ModelError("Invalid verification algorithm.")
+    if reduction_vars and not reduce:
+        raise ModelError("Reduction variables require partial-order reduction.")
+    if any(not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name) for name in reduction_vars):
+        raise ModelError("Reduction variables must be valid identifiers.")
     if on_the_fly and (not verify or natural_strategy):
         raise ModelError("On-the-fly verification cannot be combined with natural strategy generation.")
     if not verify and (counterexample or natural_strategy):
         raise ModelError("Counterexamples and natural strategies require verification.")
-    executable = Path(os.environ.get("STV_CHECKER", str(CHECKER)))
+    executable = CHECKER_V1 if checker == "v1" else Path(os.environ.get("STV_CHECKER", str(CHECKER)))
     if not executable.is_file():
         raise ModelError(f"Model checker not found: {executable}")
     with tempfile.TemporaryDirectory(prefix="stv-web-") as directory:
         workdir = Path(directory)
+        if checker == "v1" and formula is not None:
+            content = replace_formula(content.decode("utf-8"), formula).encode("utf-8")
         (workdir / "model.txt").write_bytes(content)
-        mode = "2" if on_the_fly else "3" if verify else "1"
-        command = [str(executable.resolve()), "-f", "model.txt", "-m", mode]
-        if not on_the_fly:
-            command.append("--OUTPUT_DOT_FILES")
-        if epsilon:
-            command.append("--ADD_EPSILON_TRANSITIONS")
-        if counterexample:
-            command.append("--COUNTEREXAMPLE")
-        if natural_strategy:
-            command.append("--NATURAL_STRATEGY")
-        if verify and formula is not None:
-            command.extend(["--OVERWRITE_FORMULA", f"FORMULA: {formula}"])
+        if checker == "v1":
+            command = [sys.executable, str(executable.resolve()), "model.txt", "--dot-dir", "."]
+            if verify:
+                command.extend(["--verify", "--algorithm", algorithm])
+            if reduce:
+                command.append("--reduce")
+                for name in reduction_vars:
+                    command.extend(["--reduction-var", name])
+        else:
+            mode = "2" if on_the_fly else "3" if verify else "1"
+            command = [str(executable.resolve()), "-f", "model.txt", "-m", mode]
+            if not on_the_fly:
+                command.append("--OUTPUT_DOT_FILES")
+            if epsilon:
+                command.append("--ADD_EPSILON_TRANSITIONS")
+            if counterexample:
+                command.append("--COUNTEREXAMPLE")
+            if natural_strategy:
+                command.append("--NATURAL_STRATEGY")
+            if verify and formula is not None:
+                command.extend(["--OVERWRITE_FORMULA", f"FORMULA: {formula}"])
         try:
             with tempfile.TemporaryFile(mode="w+b") as output:
                 started = time.perf_counter()
@@ -142,12 +177,26 @@ def run_checker(content, verify, formula=None, *, on_the_fly=False, epsilon=Fals
         result = None
         strategy_text = None
         counterexample_text = None
+        verification_details = None
         if verify:
-            match = re.search(r"^Verification result:[ \t]*(\S+)[ \t]*$", result_log, re.MULTILINE)
-            if not match or match.group(1) not in {"TRUE", "FALSE"}:
-                raise ModelError(f"The checker did not report a TRUE or FALSE verification result:\n{log.strip()}")
-            result = match.group(1) == "TRUE"
-            output_text = result_log[match.end():].strip()
+            if checker == "v1":
+                pattern = r"^Verdict: (true|false|inconclusive)[ \t]*$" if algorithm == "fixpoint" else r"^Domino DFS: (True|False);"
+                match = re.search(pattern, result_log, re.MULTILINE)
+                if not match:
+                    raise ModelError(f"The checker did not report a valid verification result:\n{log.strip()}")
+                verdict = match.group(1).lower()
+                result = None if verdict == "inconclusive" else verdict == "true"
+                verification_details = "\n".join(
+                    line for line in result_log.splitlines()
+                    if line.startswith(("Upper approximation", "Lower approximation", "Domino DFS", "Strategy (", "  "))
+                )
+                output_text = ""
+            else:
+                match = re.search(r"^Verification result:[ \t]*(\S+)[ \t]*$", result_log, re.MULTILINE)
+                if not match or match.group(1) not in {"TRUE", "FALSE"}:
+                    raise ModelError(f"The checker did not report a TRUE or FALSE verification result:\n{log.strip()}")
+                result = match.group(1) == "TRUE"
+                output_text = result_log[match.end():].strip()
             if natural_strategy:
                 if result:
                     if not output_text:
@@ -173,9 +222,14 @@ def run_checker(content, verify, formula=None, *, on_the_fly=False, epsilon=Fals
         local_paths = sorted(workdir.glob("model-LocalModel_*.dot"))
         if not global_path.is_file() or not local_paths:
             raise ModelError(f"The checker did not produce the expected global and local models.\n{log.strip()}")
-        graphs = [parse_graph(global_path, "Global model", "global")]
+        def read_graph(path, name, kind):
+            if checker == "v1":
+                return parse_graph(path, name, kind, checker="v1")
+            return parse_graph(path, name, kind)
+
+        graphs = [read_graph(global_path, "Global model", "global")]
         graphs.extend(
-            parse_graph(path, path.stem.removeprefix("model-LocalModel_"), "local")
+            read_graph(path, path.stem.removeprefix("model-LocalModel_"), "local")
             for path in local_paths
         )
         if result is not True:
@@ -186,7 +240,7 @@ def run_checker(content, verify, formula=None, *, on_the_fly=False, epsilon=Fals
         return {
             "graphs": graphs, "result": result, "natural_strategy": strategy_text,
             "counterexample": counterexample_text, "warnings": warnings,
-            "checker_seconds": checker_seconds,
+            "checker_seconds": checker_seconds, "verification_details": verification_details,
         }
 
 
@@ -215,12 +269,28 @@ def models():
         return jsonify(error="Choose a model specification file."), 400
     if action not in {"generate", "verify"}:
         return jsonify(error="Choose a valid action."), 400
+    checker = request.form.get("checker", "v2")
+    if checker not in {"v1", "v2"}:
+        return jsonify(error="Choose a valid model checker."), 400
     options = {}
     for name in ("on_the_fly", "epsilon", "counterexample", "natural_strategy"):
         value = request.form.get(name, "0")
         if value not in {"0", "1"}:
             return jsonify(error=f"Invalid value for {name}."), 400
         options[name] = value == "1"
+    reduce = request.form.get("reduce", "0")
+    algorithm = request.form.get("algorithm", "fixpoint")
+    reduction_vars = request.form.get("reduction_vars", "").replace(",", " ").split()
+    if reduce not in {"0", "1"} or algorithm not in {"fixpoint", "domino"}:
+        return jsonify(error="Invalid STV v1 options."), 400
+    if any(not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name) for name in reduction_vars):
+        return jsonify(error="Reduction variables must be valid identifiers."), 400
+    if reduction_vars and reduce != "1":
+        return jsonify(error="Reduction variables require partial-order reduction."), 400
+    if checker == "v1" and any(options.values()):
+        return jsonify(error="The selected options are not supported by STV v1."), 400
+    if checker == "v2" and (reduce == "1" or reduction_vars or algorithm != "fixpoint"):
+        return jsonify(error="The selected options are only supported by STV v1."), 400
     if action != "verify" and (options["on_the_fly"] or options["counterexample"] or options["natural_strategy"]):
         return jsonify(error="On-the-fly verification, counterexamples and natural strategies require verification."), 400
     if options["on_the_fly"] and options["natural_strategy"]:
@@ -232,13 +302,15 @@ def models():
         specification = content.decode("utf-8")
     except UnicodeDecodeError:
         return jsonify(error="The model specification must be UTF-8 text."), 400
-    formula = request.form.get("formula") if action == "verify" else None
+    formula = request.form.get("formula") if action == "verify" or checker == "v1" else None
     if formula is not None and (not formula.strip() or "\0" in formula or len(formula.encode("utf-8")) > MAX_FORMULA_SIZE):
         return jsonify(error="The formula must be non-empty, contain no null bytes, and be no larger than 32 KB."), 400
     try:
+        if checker == "v1":
+            options.update(checker=checker, algorithm=algorithm, reduce=reduce == "1", reduction_vars=reduction_vars)
         result = run_checker(content, action == "verify", formula, **options)
         if action == "generate":
-            result["formula"] = extract_formula(specification)
+            result["formula"] = formula if formula is not None else extract_formula(specification)
         return jsonify(result)
     except ModelError as exc:
         app.logger.warning("Model checker request failed: %s", exc)

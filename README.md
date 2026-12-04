@@ -1,7 +1,7 @@
 # STV model workbench
 
 A Flask interface for generating and exploring global and agent-local models with
-STV v2. Load a UTF-8 specification from a `.txt` or `.stv` file, or write or paste it in the
+STV v1 or v2. Load a UTF-8 specification from a `.txt` or `.stv` file, or write or paste it in the
 specification editor, then view or edit the formula before verifying it.
 Generate models to explore them, or select on-the-fly verification to verify
 without generating a global model first. The checker marks strategy transitions in red in the
@@ -18,10 +18,11 @@ and DOT-file output where requested, but exclude graph parsing and display.
 Normal verification (`-m 3`) includes model generation; on-the-fly verification
 (`-m 2`) does not pre-generate the global model.
 
-## Run on Linux
+## Run
 
-Requirements: Python 3.9+, Node.js and npm, and an executable Linux STV v2
-binary at `model_checkers/stv_v2/stv`. The supplied checker is a Linux binary;
+Requirements: Python 3.9+, Node.js and npm, and the bundled STV v1 Python
+archive at `model_checkers/stv_v1/stv.pyz`. STV v2 additionally requires an executable Linux
+binary at `model_checkers/stv_v2/stv`. The supplied v2 checker is a Linux binary;
 its required system libraries must also be available. The app does not invoke
 WSL itself. On Windows, run the commands inside a Linux environment such as WSL.
 
@@ -36,6 +37,19 @@ flask --app app run
 Open the address printed by Flask. To use another STV v2 binary, set the
 `STV_CHECKER` environment variable to its absolute path before starting Flask.
 A sample specification is in `model_checkers/stv_v2/sample_input/`.
+
+Choose the checker in the sidebar. Switching checkers clears the displayed
+models and results. STV v1 runs with the same Python interpreter as the app;
+its local graphs show control states without expanding variable valuations.
+For v1, choose fixpoint approximations or Domino DFS for verification.
+Fixpoint reports upper and lower bounds and can return an inconclusive verdict;
+Domino DFS supports reachability only. Both support single-agent coalitions.
+Enable partial-order reduction to generate reduced models for either generation
+or verification. The variables to preserve default to those in the current
+formula; add any other relevant variables. Every formula variable must remain
+in the list. Reduction is experimental and does not guarantee equivalence.
+When reduction is enabled, generation uses the formula currently in the formula
+editor. See [the v1 README](model_checkers/stv_v1/README.md) for details.
 
 The browser sends the current specification editor contents to the server for
 each action. Changes remain in the app and are never saved to the original file;
@@ -53,7 +67,7 @@ strategy highlighting. Enter only the expression, without the `FORMULA:`
 prefix. Editing a verified formula clears the previous result and strategy
 highlight until the new formula is verified.
 
-Select **Add epsilon transitions** before generating or verifying to pass
+For STV v2, select **Add epsilon transitions** before generating or verifying to pass
 `--ADD_EPSILON_TRANSITIONS`; changing it clears previously generated models.
 Select **Generate a counterexample on failure** to show the checker's reported
 path when available. **Generate a natural strategy** displays STV's strategy and

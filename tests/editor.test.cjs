@@ -72,7 +72,7 @@ function createApp(requestAnimationFrame = callback => callback()) {
     CodeMirror: { fromTextArea() { return editor; } },
     cytoscape(options) { graph.styles = options.style; return graph; },
     async fetch(_url, options) {
-      requests.push({
+      const request = {
         specification: await options.body.get("file").text(),
         action: options.body.get("action"),
         formula: options.body.get("formula"),
@@ -80,7 +80,14 @@ function createApp(requestAnimationFrame = callback => callback()) {
         onTheFly: options.body.get("on_the_fly"),
         counterexample: options.body.get("counterexample"),
         naturalStrategy: options.body.get("natural_strategy"),
-      });
+      };
+      if (options.body.get("checker") === "v1") {
+        request.checker = options.body.get("checker");
+        request.algorithm = options.body.get("algorithm");
+        request.reduce = options.body.get("reduce");
+        request.reductionVars = options.body.get("reduction_vars");
+      }
+      requests.push(request);
       return {
         ok: true,
         async json() {
@@ -90,6 +97,8 @@ function createApp(requestAnimationFrame = callback => callback()) {
     },
   };
   element("#layout-select").value = "cose";
+  element("#checker-select").value = "v2";
+  element("#algorithm").value = "fixpoint";
   vm.runInNewContext(source, context);
   return { element, requests, editor, layouts, graph, responseGraphs, responseData, context };
 }
@@ -162,6 +171,39 @@ test("the formula is loaded from specifications before or after agents", () => {
   assert.equal(extractFormula("FORMULA: <<A>><>\r\n(x == 1)\r\nAgent A:\r\ninit q0"), "<<A>><>\r\n(x == 1)");
   assert.equal(extractFormula("Agent A:\ninit q0\nFORMULA: <<A>><>(x == 1)"), "<<A>><>(x == 1)");
   assert.equal(extractFormula("Agent A:\ninit q0"), "");
+});
+
+test("v1 options track formula variables and invalidate stale models", async () => {
+  const app = createApp();
+  app.editor.type("FORMULA: <<A>><>((x == 1) && (y == z)) # comment\nAgent A:\ninit q0");
+  await app.element("#done-editing").emit("click");
+  await app.element("#generate").emit("click");
+  app.element("#checker-select").value = "v1";
+  await app.element("#checker-select").emit("change");
+  assert.equal(app.element("#graph-select").disabled, true);
+  assert.equal(app.element("#v1-verification-options").hidden, false);
+  assert.equal(app.element("#v2-verification-options").hidden, true);
+  assert.equal(app.element("#reduction-vars").value, "x, y, z");
+  app.element("#reduction-vars").value += ", extra";
+  app.element("#reduce").checked = true;
+  await app.element("#reduce").emit("change");
+  app.element("#formula").value = "<<A>>[]((x == 2) || (new_var == 0))";
+  await app.element("#formula").emit("input");
+  assert.equal(app.element("#reduction-vars").value, "x, new_var, extra");
+  app.element("#algorithm").value = "domino";
+  app.responseData.result = null;
+  app.responseData.verification_details = "Upper approximation: True\nLower approximation: False";
+  await app.element("#verify").emit("click");
+  assert.equal(app.requests[1].checker, "v1");
+  assert.equal(app.requests[1].algorithm, "domino");
+  assert.equal(app.requests[1].reduce, "1");
+  assert.equal(app.requests[1].reductionVars, "x, new_var, extra");
+  assert.equal(app.requests[1].epsilon, null);
+  assert.match(app.element("#result").textContent, /INCONCLUSIVE/);
+  assert.match(app.element("#result").textContent, /Upper approximation/);
+  app.element("#formula").value = "<<A>><>(x == 4)";
+  await app.element("#formula").emit("input");
+  assert.equal(app.element("#graph-select").disabled, true);
 });
 
 test("on-the-fly verification works without generating models and uses the editable formula", async () => {
