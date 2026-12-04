@@ -6,7 +6,7 @@ specification editor, then view or edit the formula before verifying it.
 Generate models to explore them, or select on-the-fly verification to verify
 without generating a global model first. The checker marks strategy transitions in red in the
 global model when verification succeeds; blue transitions are shared actions.
-Choose between force-directed, layered, circle and grid layouts. The selected
+Choose between force-directed, layered, circle and grid layouts; layered is the default. The selected
 layout is used when switching models and can be reapplied with the rearrange
 button. Drag states, zoom, fit the graph, and click an element for details.
 The initial state is marked with a green rounded rectangle in global and local models.

@@ -6,6 +6,7 @@ const vm = require("node:vm");
 
 const root = path.join(__dirname, "..");
 const source = fs.readFileSync(path.join(root, "static", "app.js"), "utf8");
+const template = fs.readFileSync(path.join(root, "templates", "index.html"), "utf8");
 
 function createApp(requestAnimationFrame = callback => callback()) {
   const elements = new Map();
@@ -96,7 +97,7 @@ function createApp(requestAnimationFrame = callback => callback()) {
       };
     },
   };
-  element("#layout-select").value = "cose";
+  element("#layout-select").value = template.match(/<option value="([^"]+)" selected>Layered<\/option>/)[1];
   element("#checker-select").value = "v2";
   element("#algorithm").value = "fixpoint";
   vm.runInNewContext(source, context);
@@ -392,17 +393,17 @@ test("selected layout is applied, reapplied and preserved across model switches"
   const app = createApp();
   app.editor.type("Agent A:\ninit q0");
   await app.element("#generate").emit("click");
-  assert.equal(app.layouts[0].options.name, "cose");
+  assert.equal(app.layouts[0].options.name, "breadthfirst");
+  assert.equal(app.layouts[0].options.directed, true);
+  assert.deepEqual(app.layouts[0].options.roots.ids, ["cyclic", "root"]);
 
-  app.element("#layout-select").value = "breadthfirst";
+  app.element("#layout-select").value = "cose";
   await app.element("#layout-select").emit("change");
-  assert.equal(app.layouts[1].options.name, "breadthfirst");
-  assert.equal(app.layouts[1].options.directed, true);
-  assert.deepEqual(app.layouts[1].options.roots.ids, ["cyclic", "root"]);
+  assert.equal(app.layouts[1].options.name, "cose");
   assert.equal(app.layouts[1].busy, true);
   assert.equal(app.element("#layout-select").disabled, false);
   await app.element("#layout").emit("click");
-  assert.equal(app.layouts[2].options.name, "breadthfirst");
+  assert.equal(app.layouts[2].options.name, "cose");
 
   for (const name of ["circle", "grid"]) {
     app.element("#layout-select").value = name;
