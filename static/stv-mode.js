@@ -14,3 +14,16 @@ CodeMirror.defineMode("stv", () => ({
     return "error";
   }
 }));
+
+CodeMirror.defineMode("stv-mapping", () => ({
+  token(stream) {
+    if (stream.match(/^[ \t\r]+/)) return null;
+    if (stream.match(/^#[^\n]*/)) return "comment";
+    if (stream.match(/^(?:->|=|\*)/)) return "operator";
+    if (stream.match(/^-?\d+/)) return "number";
+    if (stream.match(/^[A-Za-z_][A-Za-z_0-9]*/)) return "variable";
+    if (stream.match(/^,/)) return "bracket";
+    stream.next();
+    return "error";
+  }
+}));

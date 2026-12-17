@@ -71,6 +71,28 @@ reduction. Verification retains the v1 single-agent coalition and algorithm
 limitations described above. Generated specifications are limited to 2 MB each
 and 16 MB in total.
 
+### A-bisimulation (STV v1)
+
+Open **A-bisimulation**, choose two v1 model specifications and a UTF-8 mapping
+file, then edit the syntax-highlighted mapping if needed and check it. The
+mapping editor also allows entering a mapping directly and downloading changes;
+the original file is not modified. The result reports both directions and
+displays both global models. Select a state to highlight every related state in
+the other model; selecting from either side supports many-to-many mappings.
+Editing a mapping or changing either model clears the old result. A negative
+result means the supplied relation fails, not that every possible mapping fails.
+
+Each mapping rule is `first pattern -> second pattern` on a separate line; `#`
+begins a comment. A pattern is `*` or comma-separated `name=value` terms, where
+the name is an agent and its local state or a variable and its integer value.
+STV pairs only matching states with identical variable valuations. Every first
+model state must have a match, and every second model state must be covered for
+the backward check to succeed. The first agent of each formula's coalition must
+be the same agent in the same position. Each model retains its specified
+semantics. The checker generates both complete global models, so large models
+may take significant time; the existing 120-second timeout and 25 MB per-graph
+limit apply. The resolved relation is limited to 16 MB.
+
 The browser sends the current specification editor contents to the server for
 each action. Changes remain in the app and are never saved to the original file;
 they are lost on page reload. Editing the specification clears the previous
@@ -113,5 +135,5 @@ untrusted users without appropriate isolation, resource limits and authenticatio
 
 ```sh
 python -m unittest discover -s tests
-node --test tests/editor.test.cjs tests/stv-mode.test.cjs
+node --test tests/editor.test.cjs tests/stv-mode.test.cjs tests/bisimulation.test.cjs
 ```
