@@ -10,6 +10,27 @@ from app import CHECKER, CHECKER_V1, MAX_FORMULA_SIZE, MAX_INPUT_SIZE, MAX_OUTPU
 
 
 SAMPLE = Path(__file__).resolve().parents[1] / "model_checkers" / "stv_v2" / "sample_input" / "Voters1Candidates2.txt"
+ASSUMPTION = b"""Group first:
+Agent A:
+LOCAL: [a]
+INITIAL: [a:=0]
+init q0
+go: q0 [a==0] -> q1 [a:=1]
+FORMULA: <<A>><>a==1
+
+Group second:
+Agent B:
+LOCAL: [b]
+INITIAL: [b:=0]
+init q0
+go: q0 [b==0] -> q1 [b:=1]
+FORMULA: <<B>><>b==1
+
+Group environment:
+Agent C:
+init q0
+idle: q0 -> q0
+"""
 
 
 class RequestTests(unittest.TestCase):
@@ -131,6 +152,51 @@ class RequestTests(unittest.TestCase):
         ):
             with self.subTest(options=options):
                 self.assertEqual(self.upload(b"model", "verify", formula="x", **options).status_code, 400)
+
+    def test_assumptions_generate_and_run_v1_specifications(self):
+        response = self.client.post("/api/assumptions", data={
+            "file": (io.BytesIO(ASSUMPTION), "assumptions.stv"), "checker": "v1",
+        })
+        self.assertEqual(response.status_code, 200, response.json)
+        specifications = {item["name"]: item["content"] for item in response.json["specifications"]}
+        self.assertEqual(set(specifications), {
+            "model-global.stv", "model-assumption-first.stv", "model-assumption-second.stv",
+        })
+        self.assertTrue(specifications["model-global.stv"].startswith("SEMANTICS: asynchronous"))
+        first_other_agents = specifications["model-assumption-first.stv"].split("Agent B:", 1)[1]
+        self.assertIn("LOCAL: []", first_other_agents)
+        self.assertNotIn("b:=1", first_other_agents)
+        for name, text in specifications.items():
+            if name != "model-global.stv":
+                self.assertTrue(text.startswith("SEMANTICS: synchronous"))
+            for action in ("generate", "verify"):
+                result = self.upload(text.encode(), action, checker="v1")
+                self.assertEqual(result.status_code, 200, (name, action, result.json))
+                if action == "verify":
+                    self.assertIs(result.json["result"], True)
+            self.assertEqual(self.upload(text.encode(), checker="v2").status_code, 422)
+
+    def test_assumptions_validation(self):
+        for checker, content, status in (
+            ("v2", ASSUMPTION, 400), ("v1", b"", 400), ("v1", b"\xff", 400),
+            ("v1", b"Agent A:\ninit q0\n", 422),
+            ("v1", ASSUMPTION.replace(b"<<A>>", b"<<B>>"), 422),
+        ):
+            with self.subTest(checker=checker, content=content):
+                response = self.client.post("/api/assumptions", data={
+                    "file": (io.BytesIO(content), "model.stv"), "checker": checker,
+                })
+                self.assertEqual(response.status_code, status)
+                self.assertTrue(response.json["error"])
+        self.assertEqual(self.upload(ASSUMPTION, checker="v2").status_code, 422)
+
+    def test_assumptions_timeout_is_reported(self):
+        with patch("app.subprocess.run", side_effect=subprocess.TimeoutExpired("stv", 120)):
+            response = self.client.post("/api/assumptions", data={
+                "file": (io.BytesIO(ASSUMPTION), "model.stv"), "checker": "v1",
+            })
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("timed out", response.json["error"])
 
     def test_v1_inconclusive_is_not_false(self):
         def fake_run(command, **kwargs):

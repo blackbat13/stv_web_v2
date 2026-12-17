@@ -18,6 +18,7 @@ MAX_INPUT_SIZE = 2 * 1024 * 1024
 MAX_DOT_SIZE = 25 * 1024 * 1024
 MAX_FORMULA_SIZE = 32 * 1024
 MAX_OUTPUT_SIZE = 2 * 1024 * 1024
+MAX_ASSUMPTIONS_SIZE = 16 * 1024 * 1024
 TIMEOUT_SECONDS = 120
 CONFIG_WARNING = "Warning: could not open the config file 'config.txt', using the defaults"
 
@@ -101,10 +102,57 @@ def replace_formula(specification, formula):
     return specification.rstrip() + "\n\n" + replacement
 
 
+def requires_v1(specification):
+    return re.search(r"^[ \t]*(?:SEMANTICS[ \t]*:|Group[ \t]+[^\r\n:]+[ \t]*:)", specification, re.MULTILINE) is not None
+
+
+def generate_assumptions(content):
+    if not CHECKER_V1.is_file():
+        raise ModelError(f"Model checker not found: {CHECKER_V1}")
+    with tempfile.TemporaryDirectory(prefix="stv-assumptions-") as directory:
+        workdir = Path(directory)
+        (workdir / "model.stv").write_bytes(content)
+        try:
+            with tempfile.TemporaryFile(mode="w+b") as output:
+                completed = subprocess.run(
+                    [sys.executable, str(CHECKER_V1.resolve()), "model.stv", "--generate-assumptions", "output"],
+                    cwd=workdir, stdout=output, stderr=subprocess.STDOUT,
+                    timeout=TIMEOUT_SECONDS, check=False,
+                )
+                output.seek(0)
+                log = output.read(MAX_OUTPUT_SIZE + 1)
+        except subprocess.TimeoutExpired as exc:
+            raise ModelError(f"Model checker timed out after {TIMEOUT_SECONDS} seconds.") from exc
+        except OSError as exc:
+            raise ModelError(f"Could not run model checker: {exc}") from exc
+        if len(log) > MAX_OUTPUT_SIZE:
+            raise ModelError("The model checker output exceeds the 2 MB limit.")
+        if completed.returncode:
+            raise ModelError(f"Model checker failed (exit {completed.returncode}):\n{log.decode('utf-8', errors='replace').strip()}")
+        output_dir = workdir / "output"
+        paths = sorted(output_dir.glob("model-*.stv"))
+        if not paths or not any(path.name == "model-global.stv" for path in paths):
+            raise ModelError("The checker did not produce the expected assumption specifications.")
+        try:
+            if sum(path.stat().st_size for path in paths) > MAX_ASSUMPTIONS_SIZE:
+                raise ModelError("The generated specifications exceed the 16 MB total limit.")
+            specifications = []
+            for path in paths:
+                if path.stat().st_size > MAX_INPUT_SIZE:
+                    raise ModelError("A generated specification exceeds the 2 MB limit.")
+                text = path.read_bytes().decode("utf-8")
+                specifications.append({"name": path.name, "content": text})
+        except (OSError, UnicodeError) as exc:
+            raise ModelError(f"Could not read generated specification: {exc}") from exc
+        return specifications
+
+
 def run_checker(content, verify, formula=None, *, on_the_fly=False, epsilon=False, counterexample=False,
                 natural_strategy=False, checker="v2", algorithm="fixpoint", reduce=False, reduction_vars=()):
     if checker not in {"v1", "v2"}:
         raise ModelError("Unknown model checker.")
+    if checker == "v2" and requires_v1(content.decode("utf-8")):
+        raise ModelError("Specifications with SEMANTICS or Group headers require STV v1.")
     if checker == "v1" and (on_the_fly or epsilon or counterexample or natural_strategy):
         raise ModelError("The selected options are not supported by STV v1.")
     if checker == "v2" and (reduce or reduction_vars or algorithm != "fixpoint"):
@@ -259,6 +307,27 @@ def codemirror_asset(filename):
     if filename not in {"codemirror.js", "codemirror.css"}:
         abort(404)
     return send_from_directory(ROOT / "node_modules" / "codemirror" / "lib", filename)
+
+
+@app.post("/api/assumptions")
+def assumptions():
+    if request.form.get("checker") != "v1":
+        return jsonify(error="Assume-guarantee reasoning requires STV v1."), 400
+    upload = request.files.get("file")
+    if not upload or not upload.filename:
+        return jsonify(error="Choose an assumption specification file."), 400
+    content = upload.stream.read(MAX_INPUT_SIZE + 1)
+    if not content or len(content) > MAX_INPUT_SIZE:
+        return jsonify(error="The file must be non-empty and no larger than 2 MB."), 400
+    try:
+        content.decode("utf-8")
+    except UnicodeDecodeError:
+        return jsonify(error="The assumption specification must be UTF-8 text."), 400
+    try:
+        return jsonify(specifications=generate_assumptions(content))
+    except ModelError as exc:
+        app.logger.warning("Assumption generation failed: %s", exc)
+        return jsonify(error=str(exc)), 422
 
 
 @app.post("/api/models")

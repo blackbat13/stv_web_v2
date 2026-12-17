@@ -1,5 +1,8 @@
 # STV - StraTegic Verifier
 
+The bundled archive is built from STV v1 revision
+`7b56045b7e35ae28b070de94c044e38c80a24d70` using its `build_zipapp.py`.
+
 ### Asynchronous model generation and verification
 
 The standalone CLI reads the named-local-action format described below. By
@@ -24,7 +27,12 @@ Options:
 | `--dot-dir DIRECTORY` | Write DOT files to this directory, creating it if needed; defaults to the current directory. |
 | `--global-only` | Write only the global DOT file, not the local model files. |
 | `--overwrite` | Replace existing DOT files; otherwise an existing file is reported as an error. |
+| `--generate-assumptions DIRECTORY` | Generate a global specification and one synchronous specification per group with a formula, without verification. |
 | `-h`, `--help` | Show command-line help. |
+
+Assumption input divides agents with `Group name:` headers. Group formulas may
+name only agents in their own group. Outputs include `SEMANTICS` and require
+STV v1; synchronous specifications cannot use partial-order reduction.
 
 For input `example.stv`, the output files are `example-GlobalModel.dot` and
 `example-LocalModel_AGENT.dot` for each agent. `--global-only` does not remove
