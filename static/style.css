@@ -51,3 +51,11 @@ button:disabled,select:disabled{cursor:not-allowed;opacity:.5}
 .checker-select,#reduction-vars{width:100%;border:1px solid #dce5f2;border-radius:7px;padding:10px;color:#344a6a;background:#fff}
 #reduction-vars{resize:vertical;font:11px/1.6 monospace}
 .assumptions{margin-top:16px;padding:0 0 14px;border-bottom:1px solid #e8edf5}.assumptions .field-label{margin-top:10px}.assumption-action{margin-top:8px}
+#bisimulation-dialog{width:min(1400px,96vw);max-width:none;max-height:92vh;border:1px solid #dce5f2;border-radius:12px;padding:24px;color:#1b2b44;box-shadow:0 20px 70px #1b2b4433;overflow:auto}#bisimulation-dialog::backdrop{background:#15243b99}
+.bisimulation-inputs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0}.bisimulation-inputs label{font-size:11px;font-weight:700;color:#516783;min-width:0}.bisimulation-inputs input{display:block;width:100%;margin-top:8px;font-size:11px}
+#bisimulation-dialog .CodeMirror{height:130px;border:1px solid #dce5f2;border-radius:7px;background:#fafcff;font:13px/1.6 Consolas,monospace}
+#bisimulation-dialog .cm-comment{color:#738994;font-style:italic}#bisimulation-dialog .cm-number{color:#b45b2c}#bisimulation-dialog .cm-operator{color:#bb4860}#bisimulation-dialog .cm-error{color:#b52626;background:#fff0ef}
+.bisimulation-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}.bisimulation-actions .button{width:auto;margin:0}.bisimulation-actions span{font-size:11px;color:#516783}
+#bisim-selection{white-space:pre-wrap;overflow-wrap:anywhere}
+#bisim-verdict{margin-bottom:10px}.bisim-graphs{display:grid;grid-template-columns:1fr 1fr;gap:12px}.bisim-graphs h3{font-size:12px;margin:8px 0}.bisim-graph{height:400px;border:1px solid #dce5f2;border-radius:7px;background:#fafcff}
+@media(max-width:700px){.bisimulation-inputs,.bisim-graphs{grid-template-columns:1fr}.bisim-graph{height:300px}#bisimulation-dialog{padding:14px}}

@@ -198,6 +198,77 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.assertIn("timed out", response.json["error"])
 
+    def test_bisimulation_real_checker_and_resolved_mapping(self):
+        first = b"""Agent A:
+LOCAL: [x]
+INITIAL: [x:=0]
+init q0
+go: q0 -> q1 [x:=1]
+back: q1 -> q0 [x:=0]
+FORMULA: <<A>><>x==1
+"""
+        second = first.replace(b"q0", b"open").replace(b"q1", b"closed")
+        mapping = b"A=q0 -> A=open\nA=q1 -> A=closed\n"
+
+        def compare(second_model, rules=mapping):
+            return self.client.post("/api/bisimulation", data={
+                "first": (io.BytesIO(first), "first.stv"),
+                "second": (io.BytesIO(second_model), "second.stv"),
+                "mapping": (io.BytesIO(rules), "mapping.txt"),
+                "checker": "v1",
+            })
+
+        response = compare(second)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertTrue(response.json["forward"])
+        self.assertTrue(response.json["backward"])
+        self.assertEqual(response.json["mapping"], {"0": [0], "1": [1]})
+        self.assertEqual([len(graph["nodes"]) for graph in response.json["graphs"]], [2, 2])
+        extra = second.replace(b"go: open", b"skip: open -> open\ngo: open")
+        response = compare(extra)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertFalse(response.json["forward"] and response.json["backward"])
+        invalid = compare(second, b"A=missing -> *")
+        self.assertEqual(invalid.status_code, 422)
+        self.assertIn("mapping line 1", invalid.json["error"])
+
+    def test_bisimulation_many_to_many_and_uncovered_second_state(self):
+        model = b"""Agent A:
+LOCAL: [x]
+INITIAL: [x:=0]
+init q0
+go: q0 -> q1
+back: q1 -> q0
+FORMULA: <<A>><>x==0
+"""
+        def compare(mapping):
+            return self.client.post("/api/bisimulation", data={
+                "first": (io.BytesIO(model), "first.stv"),
+                "second": (io.BytesIO(model), "second.stv"),
+                "mapping": (io.BytesIO(mapping), "mapping.txt"), "checker": "v1",
+            })
+        response = compare(b"* -> *")
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json["mapping"], {"0": [0, 1], "1": [0, 1]})
+        response = compare(b"* -> A=q0")
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertFalse(response.json["backward"])
+        self.assertEqual(response.json["mapping"], {"0": [0], "1": [0]})
+
+    def test_bisimulation_request_validation(self):
+        def post(checker="v1", first=b"x", second=b"x", mapping=b"* -> *"):
+            return self.client.post("/api/bisimulation", data={
+                "first": (io.BytesIO(first), "first.stv"),
+                "second": (io.BytesIO(second), "second.stv"),
+                "mapping": (io.BytesIO(mapping), "mapping.txt"), "checker": checker,
+            })
+        self.assertEqual(post(checker="v2").status_code, 400)
+        self.assertEqual(post(mapping=b"").status_code, 400)
+        self.assertEqual(post(second=b"\xff").status_code, 400)
+        self.assertIn(post(first=b"x" * (MAX_INPUT_SIZE + 1)).status_code, (400, 413))
+        with patch("app.subprocess.run", side_effect=subprocess.TimeoutExpired("stv", 120)):
+            self.assertIn("timed out", post().json["error"])
+
     def test_v1_inconclusive_is_not_false(self):
         def fake_run(command, **kwargs):
             workdir = Path(kwargs["cwd"])

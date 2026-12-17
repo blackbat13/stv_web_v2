@@ -1,4 +1,5 @@
 import os
+import json
 import re
 import subprocess
 import sys
@@ -23,7 +24,7 @@ TIMEOUT_SECONDS = 120
 CONFIG_WARNING = "Warning: could not open the config file 'config.txt', using the defaults"
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = MAX_INPUT_SIZE + 64 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 3 * MAX_INPUT_SIZE + 64 * 1024
 
 
 class ModelError(Exception):
@@ -145,6 +146,43 @@ def generate_assumptions(content):
         except (OSError, UnicodeError) as exc:
             raise ModelError(f"Could not read generated specification: {exc}") from exc
         return specifications
+
+
+def run_bisimulation(contents):
+    if not CHECKER_V1.is_file():
+        raise ModelError(f"Model checker not found: {CHECKER_V1}")
+    with tempfile.TemporaryDirectory(prefix="stv-bisimulation-") as directory:
+        workdir = Path(directory)
+        for name, content in zip(("first.stv", "second.stv", "mapping.txt"), contents):
+            (workdir / name).write_bytes(content)
+        try:
+            with tempfile.TemporaryFile(mode="w+b") as output:
+                completed = subprocess.run(
+                    [sys.executable, str(ROOT / "bisimulation_worker.py"), str(CHECKER_V1.resolve())],
+                    cwd=workdir, stdout=output, stderr=subprocess.STDOUT,
+                    timeout=TIMEOUT_SECONDS, check=False,
+                )
+                output.seek(0)
+                log = output.read(MAX_OUTPUT_SIZE + 1)
+        except subprocess.TimeoutExpired as exc:
+            raise ModelError(f"Model checker timed out after {TIMEOUT_SECONDS} seconds.") from exc
+        except OSError as exc:
+            raise ModelError(f"Could not run model checker: {exc}") from exc
+        if len(log) > MAX_OUTPUT_SIZE:
+            raise ModelError("The model checker output exceeds the 2 MB limit.")
+        if completed.returncode:
+            raise ModelError(f"Bisimulation check failed:\n{log.decode('utf-8', errors='replace').strip()}")
+        try:
+            result_path = workdir / "result.json"
+            if result_path.stat().st_size > MAX_ASSUMPTIONS_SIZE:
+                raise ModelError("The state mapping exceeds the 16 MB display limit.")
+            result = json.loads(result_path.read_text(encoding="utf-8"))
+            graphs = [parse_graph(workdir / f"model-{i}.dot", f"Model {i + 1}", "global", checker="v1")
+                      for i in range(2)]
+        except (OSError, UnicodeError, ValueError) as exc:
+            raise ModelError(f"Could not read bisimulation output: {exc}") from exc
+        result["graphs"] = graphs
+        return result
 
 
 def run_checker(content, verify, formula=None, *, on_the_fly=False, epsilon=False, counterexample=False,
@@ -330,6 +368,30 @@ def assumptions():
         return jsonify(error=str(exc)), 422
 
 
+@app.post("/api/bisimulation")
+def bisimulation():
+    if request.form.get("checker") != "v1":
+        return jsonify(error="A-bisimulation checking requires STV v1."), 400
+    contents = []
+    for name in ("first", "second", "mapping"):
+        upload = request.files.get(name)
+        if not upload or not upload.filename:
+            return jsonify(error=f"Choose the {name} file."), 400
+        content = upload.stream.read(MAX_INPUT_SIZE + 1)
+        if not content or len(content) > MAX_INPUT_SIZE:
+            return jsonify(error=f"The {name} file must be non-empty and no larger than 2 MB."), 400
+        try:
+            content.decode("utf-8")
+        except UnicodeDecodeError:
+            return jsonify(error=f"The {name} file must be UTF-8 text."), 400
+        contents.append(content)
+    try:
+        return jsonify(run_bisimulation(contents))
+    except ModelError as exc:
+        app.logger.warning("Bisimulation request failed: %s", exc)
+        return jsonify(error=str(exc)), 422
+
+
 @app.post("/api/models")
 def models():
     upload = request.files.get("file")
@@ -392,7 +454,7 @@ def models():
 
 @app.errorhandler(RequestEntityTooLarge)
 def too_large(_error):
-    return jsonify(error="The file must be no larger than 2 MB."), 413
+    return jsonify(error="The request is too large; each file must be no larger than 2 MB."), 413
 
 
 if __name__ == "__main__":

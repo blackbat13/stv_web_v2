@@ -4,13 +4,13 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-let mode;
+const modes = {};
 vm.runInNewContext(
   fs.readFileSync(path.join(__dirname, "..", "static", "stv-mode.js"), "utf8"),
-  { CodeMirror: { defineMode(_name, factory) { mode = factory(); } } }
+  { CodeMirror: { defineMode(name, factory) { modes[name] = factory(); } } }
 );
 
-function tokenize(line) {
+function tokenize(line, mode = modes.stv) {
   const result = [];
   const stream = {
     pos: 0, start: 0,
@@ -37,6 +37,15 @@ test("highlights scanner keywords, identifiers, sections and comments", () => {
     ["init", "keyword"], ["LOCAL:", "meta"], ["INITIAL:", "meta"], ["PERSISTENT:", "meta"],
     ["FORMULA:", "meta"], ["# -> 12", "comment"],
   ]);
+});
+
+test("highlights mapping rules, negative numbers, wildcards, comments and invalid tokens", () => {
+  assert.deepEqual(tokenize("Controller=green, x=-12 -> * # comment", modes["stv-mapping"]), [
+    ["Controller", "variable"], ["=", "operator"], ["green", "variable"], [",", "bracket"],
+    ["x", "variable"], ["=", "operator"], ["-12", "number"], ["->", "operator"],
+    ["*", "operator"], ["# comment", "comment"],
+  ]);
+  assert.deepEqual(tokenize("@", modes["stv-mapping"]), [["@", "error"]]);
 });
 
 test("recognizes exact scanner operators, probabilities and invalid characters", () => {
