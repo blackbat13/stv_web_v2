@@ -79,6 +79,10 @@ mapping editor also allows entering a mapping directly and downloading changes;
 the original file is not modified. The result reports both directions and
 displays both global models. Select a state to highlight every related state in
 the other model; selecting from either side supports many-to-many mappings.
+Choose a separate automatic layout for each model. Enable **Show all mapped
+state IDs** to label every state with its exact counterparts in the other
+model, including overlapping mappings and unmapped states. This overview can be
+cluttered for large or densely mapped models.
 Editing a mapping or changing either model clears the old result. A negative
 result means the supplied relation fails, not that every possible mapping fails.
 

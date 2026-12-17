@@ -175,11 +175,23 @@
     <div id="bisim-error" class="error" role="alert" hidden></div>
     <section id="bisim-results" hidden aria-label="Bisimulation results">
       <div id="bisim-verdict" class="result" role="status"></div>
+      <label class="option"><input id="bisim-show-all" type="checkbox"><span>Show all mapped state IDs on both models</span></label>
+      <p class="formula-help">When enabled, each state lists its exact counterparts in the other model. Unmapped states show “none”; dense mappings may be hard to read.</p>
       <p class="formula-help">Blue: selected state · Yellow: mapped counterparts · Green outline: initial state (until selected).</p>
       <p id="bisim-selection" class="formula-help" aria-live="polite">Select a state to inspect its mapped counterparts.</p>
       <div class="bisim-graphs">
-        <div><h3>First global model</h3><div id="bisim-graph-first" class="bisim-graph" aria-label="First global model graph"></div></div>
-        <div><h3>Second global model</h3><div id="bisim-graph-second" class="bisim-graph" aria-label="Second global model graph"></div></div>
+        <div><h3>First global model</h3>
+          <div class="layout-picker"><label for="bisim-layout-first">Layout</label><select id="bisim-layout-first">
+            <option value="breadthfirst">Layered</option><option value="cose">Force-directed</option><option value="circle">Circle</option><option value="grid">Grid</option>
+          </select></div>
+          <div id="bisim-graph-first" class="bisim-graph" aria-label="First global model graph"></div>
+        </div>
+        <div><h3>Second global model</h3>
+          <div class="layout-picker"><label for="bisim-layout-second">Layout</label><select id="bisim-layout-second">
+            <option value="breadthfirst">Layered</option><option value="cose">Force-directed</option><option value="circle">Circle</option><option value="grid">Grid</option>
+          </select></div>
+          <div id="bisim-graph-second" class="bisim-graph" aria-label="Second global model graph"></div>
+        </div>
       </div>
     </section>
   </dialog>
