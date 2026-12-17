@@ -33,6 +33,10 @@ specificationEditor.getInputField().setAttribute("aria-describedby", "editor-hel
 const editorDialog = document.querySelector("#editor-dialog");
 const openEditorButton = document.querySelector("#open-editor");
 const modelSource = document.querySelector("#model-source");
+const assumptionsButton = document.querySelector("#generate-assumptions");
+const assumptionSelect = document.querySelector("#assumption-select");
+const loadAssumptionButton = document.querySelector("#load-assumption");
+const downloadAssumptionButton = document.querySelector("#download-assumption");
 const MAX_SPECIFICATION_SIZE = 2 * 1024 * 1024;
 const MAX_LOOP_ADJUSTMENT_NODES = 500;
 const MAX_LOOP_ADJUSTMENT_EDGES = 1500;
@@ -47,6 +51,7 @@ let adjustLoops = null;
 let naturalStrategyText = "";
 let counterexampleText = "";
 let previousFormulaVariables = [];
+let assumptionSpecifications = [];
 
 function showError(message) {
   errorBox.textContent = message;
@@ -60,6 +65,10 @@ function setBusy(busy) {
   specificationEditor.setOption("readOnly", busy);
   formulaInput.disabled = busy || !hasSpecification;
   generateButton.disabled = busy || !hasSpecification;
+  assumptionsButton.disabled = busy || !hasSpecification || checkerSelect.value !== "v1";
+  assumptionSelect.disabled = busy || !assumptionSpecifications.length;
+  loadAssumptionButton.disabled = busy || !assumptionSpecifications.length;
+  downloadAssumptionButton.disabled = busy || !assumptionSpecifications.length;
   verifyButton.disabled = busy || !hasSpecification || !formulaInput.value.trim();
   checkerSelect.disabled = busy;
   algorithmSelect.disabled = busy;
@@ -125,6 +134,60 @@ function formatRunTime(seconds) {
 function extractFormula(specification) {
   const match = specification.match(/^[ \t]*FORMULA[ \t]*:[ \t]*([\s\S]*?)(?=^[ \t]*Agent[ \t]+[^\r\n:]+[ \t]*:|(?![\s\S]))/m);
   return match ? match[1].trim() : "";
+}
+
+function requiresV1(specification) {
+  return /^[ \t]*(?:SEMANTICS[ \t]*:|Group[ \t]+[^\r\n:]+[ \t]*:)/m.test(specification);
+}
+
+function updateCheckerDisplay() {
+  const isV1 = checkerSelect.value === "v1";
+  document.querySelector("#checker-version").textContent = isV1 ? "STV v1" : "STV v2";
+  document.querySelector("#v1-generation-options").hidden = !isV1;
+  document.querySelector("#v1-verification-options").hidden = !isV1;
+  document.querySelector("#v2-generation-options").hidden = isV1;
+  document.querySelector("#v2-verification-options").hidden = isV1;
+}
+
+function selectV1ForSpecification(text) {
+  if (requiresV1(text)) {
+    checkerSelect.value = "v1";
+    updateCheckerDisplay();
+  }
+}
+
+async function generateAssumptions() {
+  const text = specificationEditor.getValue();
+  if (!text.trim() || checkerSelect.value !== "v1") return;
+  const specification = new Blob([text], { type: "text/plain;charset=utf-8" });
+  if (specification.size > MAX_SPECIFICATION_SIZE) {
+    showError("The specification must be no larger than 2 MB.");
+    return;
+  }
+  showError("");
+  setBusy(true);
+  const body = new FormData();
+  body.append("file", specification, "model.stv");
+  body.append("checker", "v1");
+  try {
+    const response = await fetch("/api/assumptions", { method: "POST", body });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "The request failed.");
+    if (!Array.isArray(data.specifications) || !data.specifications.length) {
+      throw new Error("The checker did not produce any specifications.");
+    }
+    assumptionSpecifications = data.specifications;
+    assumptionSelect.replaceChildren(...assumptionSpecifications.map((item, index) => new Option(item.name, String(index))));
+    document.querySelector("#assumption-results").hidden = false;
+  } catch (error) {
+    showError(error.message || "Could not reach the server.");
+  } finally {
+    setBusy(false);
+  }
+}
+
+function selectedAssumption() {
+  return assumptionSpecifications[Number(assumptionSelect.value)];
 }
 
 function updateReductionVariables() {
@@ -448,6 +511,7 @@ fileInput.addEventListener("change", async () => {
     sourceName = file.name;
     document.querySelector("#file-label").textContent = file.name;
     modelSource.textContent = `Loaded from ${file.name}. The original file will not be changed.`;
+    selectV1ForSpecification(text);
     specificationChanged = false;
     reset();
     formulaInput.value = extractFormula(text);
@@ -468,6 +532,7 @@ document.querySelector("#close-editor").addEventListener("click", () => editorDi
 document.querySelector("#done-editing").addEventListener("click", () => editorDialog.close());
 editorDialog.addEventListener("close", () => {
   if (specificationChanged) {
+    selectV1ForSpecification(specificationEditor.getValue());
     formulaInput.value = extractFormula(specificationEditor.getValue());
     updateReductionVariables();
     specificationChanged = false;
@@ -497,14 +562,48 @@ formulaInput.addEventListener("input", () => {
   setBusy(false);
 });
 checkerSelect.addEventListener("change", () => {
-  const isV1 = checkerSelect.value === "v1";
-  document.querySelector("#checker-version").textContent = isV1 ? "STV v1" : "STV v2";
-  document.querySelector("#v1-generation-options").hidden = !isV1;
-  document.querySelector("#v1-verification-options").hidden = !isV1;
-  document.querySelector("#v2-generation-options").hidden = isV1;
-  document.querySelector("#v2-verification-options").hidden = isV1;
+  if (checkerSelect.value === "v2" && requiresV1(specificationEditor.getValue())) {
+    checkerSelect.value = "v1";
+    updateCheckerDisplay();
+    showError("Specifications with SEMANTICS or Group headers require STV v1.");
+    setBusy(false);
+    return;
+  }
+  updateCheckerDisplay();
   updateReductionVariables();
   reset(true);
+});
+assumptionsButton.addEventListener("click", generateAssumptions);
+loadAssumptionButton.addEventListener("click", () => {
+  const item = selectedAssumption();
+  if (!item) return;
+  loadingSpecification = true;
+  try {
+    specificationEditor.setValue(item.content);
+    specificationEditor.clearHistory();
+  } finally {
+    loadingSpecification = false;
+  }
+  sourceName = item.name;
+  document.querySelector("#file-label").textContent = item.name;
+  modelSource.textContent = `Loaded generated specification ${item.name}.`;
+  checkerSelect.value = "v1";
+  updateCheckerDisplay();
+  specificationChanged = false;
+  reset();
+  formulaInput.value = extractFormula(item.content);
+  updateReductionVariables();
+  setBusy(false);
+});
+downloadAssumptionButton.addEventListener("click", () => {
+  const item = selectedAssumption();
+  if (!item) return;
+  const url = URL.createObjectURL(new Blob([item.content], { type: "text/plain;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = item.name;
+  link.click();
+  URL.revokeObjectURL(url);
 });
 reduceOption.addEventListener("change", () => {
   document.querySelector("#reduction-options").hidden = !reduceOption.checked;

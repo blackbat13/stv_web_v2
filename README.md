@@ -51,6 +51,26 @@ in the list. Reduction is experimental and does not guarantee equivalence.
 When reduction is enabled, generation uses the formula currently in the formula
 editor. See [the v1 README](model_checkers/stv_v1/README.md) for details.
 
+### Assume-guarantee reasoning (STV v1)
+
+Load or write a named-local-action assumption specification with `Group name:`
+headers and a formula in at least one group, then choose **Generate group
+specifications** under STV v1. The checker produces a global specification and
+one specification for each group with a formula; groups without a formula are
+still included as agents but do not get a separate specification. Select any
+output to download it or load it into the editor for generation and verification.
+Loading replaces the current editor contents; download outputs before reloading
+the page. Generating specifications does not verify them.
+
+The global specification preserves the input `SEMANTICS` (default
+`asynchronous`), while group specifications use `synchronous` semantics and
+abstract agents outside the group. These specifications must run with STV v1;
+the interface selects v1 for specifications with `SEMANTICS` or `Group` headers
+and rejects them for v2. Synchronous semantics cannot be combined with partial-order
+reduction. Verification retains the v1 single-agent coalition and algorithm
+limitations described above. Generated specifications are limited to 2 MB each
+and 16 MB in total.
+
 The browser sends the current specification editor contents to the server for
 each action. Changes remain in the app and are never saved to the original file;
 they are lost on page reload. Editing the specification clears the previous

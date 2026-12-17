@@ -50,3 +50,4 @@ button:disabled,select:disabled{cursor:not-allowed;opacity:.5}
 @media(max-width:520px){#output-dialog{padding:14px}}
 .checker-select,#reduction-vars{width:100%;border:1px solid #dce5f2;border-radius:7px;padding:10px;color:#344a6a;background:#fff}
 #reduction-vars{resize:vertical;font:11px/1.6 monospace}
+.assumptions{margin-top:16px;padding:0 0 14px;border-bottom:1px solid #e8edf5}.assumptions .field-label{margin-top:10px}.assumption-action{margin-top:8px}

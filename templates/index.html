@@ -36,6 +36,18 @@
       <select id="checker-select" class="checker-select"><option value="v2">STV v2</option><option value="v1">STV v1</option></select>
       <div id="v2-generation-options"><label class="option"><input id="epsilon" type="checkbox"><span>Add epsilon transitions</span></label></div>
       <div id="v1-generation-options" hidden>
+        <div class="assumptions">
+          <label class="field-label">ASSUME-GUARANTEE REASONING</label>
+          <p class="formula-help">Generate a global specification and one synchronous specification for each group with a formula. This does not verify them.</p>
+          <button id="generate-assumptions" class="button secondary" type="button" disabled>Generate group specifications</button>
+          <div id="assumption-results" hidden>
+            <label class="field-label" for="assumption-select">LAST GENERATED SPECIFICATIONS</label>
+            <select id="assumption-select" class="checker-select"></select>
+            <button id="load-assumption" class="button secondary assumption-action" type="button">Load for generation / verification</button>
+            <button id="download-assumption" class="button secondary assumption-action" type="button">Download specification</button>
+            <p class="formula-help">Loading replaces the current editor contents. Generated specifications require STV v1; synchronous specifications cannot use reduction.</p>
+          </div>
+        </div>
         <label class="option"><input id="reduce" type="checkbox"><span>Generate a reduced model (partial-order reduction)</span></label>
         <div id="reduction-options" hidden>
           <label class="field-label" for="reduction-vars">VARIABLES TO PRESERVE</label>

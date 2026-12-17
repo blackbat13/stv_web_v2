@@ -18,6 +18,11 @@ function createApp(requestAnimationFrame = callback => callback()) {
     { id: "local-2", name: "Other", kind: "local", nodes: [{ data: { id: "a" } }], edges: [] },
   ];
   const responseData = { formula: "<<A>><>(x == 1)", result: true, graphs: responseGraphs, checker_seconds: 0.1234 };
+  const assumptionsData = { specifications: [
+    { name: "model-global.stv", content: "SEMANTICS: asynchronous\nAgent A:\ninit q0\nFORMULA: <<A>><>a==1\n" },
+    { name: "model-assumption-first.stv", content: "SEMANTICS: synchronous\nAgent A:\ninit q0\nFORMULA: <<A>><>a==1\n" },
+  ] };
+  const downloads = [];
   function element(selector) {
     if (!elements.has(selector)) {
       elements.set(selector, {
@@ -66,13 +71,18 @@ function createApp(requestAnimationFrame = callback => callback()) {
     type(value) { this.value = value; this.change(); },
   };
   const context = {
-    document: { querySelector: element },
+    document: { querySelector: element, createElement() { return { click() { downloads.push({ href: this.href, name: this.download }); } }; } },
     Option: function (text, value) { this.text = text; this.value = value; },
     Blob, FormData, TextDecoder, TypeError,
+    URL: { createObjectURL(blob) { downloads.push(blob); return "blob:test"; }, revokeObjectURL() {} },
     requestAnimationFrame,
     CodeMirror: { fromTextArea() { return editor; } },
     cytoscape(options) { graph.styles = options.style; return graph; },
-    async fetch(_url, options) {
+    async fetch(url, options) {
+      if (url === "/api/assumptions") {
+        requests.push({ url, specification: await options.body.get("file").text(), checker: options.body.get("checker") });
+        return { ok: true, async json() { return assumptionsData; } };
+      }
       const request = {
         specification: await options.body.get("file").text(),
         action: options.body.get("action"),
@@ -101,8 +111,36 @@ function createApp(requestAnimationFrame = callback => callback()) {
   element("#checker-select").value = "v2";
   element("#algorithm").value = "fixpoint";
   vm.runInNewContext(source, context);
-  return { element, requests, editor, layouts, graph, responseGraphs, responseData, context };
+  return { element, requests, editor, layouts, graph, responseGraphs, responseData, assumptionsData, downloads, context };
 }
+
+test("assumption outputs can be downloaded or loaded and remain restricted to v1", async () => {
+  const app = createApp();
+  const input = "Group first:\nAgent A:\ninit q0\nFORMULA: <<A>><>a==1";
+  app.editor.type(input);
+  await app.element("#done-editing").emit("click");
+  assert.equal(app.element("#checker-select").value, "v1");
+  await app.element("#generate-assumptions").emit("click");
+  assert.equal(app.requests[0].specification, input);
+  assert.equal(app.requests[0].checker, "v1");
+  assert.equal(app.element("#assumption-results").hidden, false);
+  app.element("#assumption-select").value = "1";
+  await app.element("#download-assumption").emit("click");
+  assert.equal(await app.downloads[0].text(), app.assumptionsData.specifications[1].content);
+  assert.equal(app.downloads[1].name, "model-assumption-first.stv");
+  await app.element("#load-assumption").emit("click");
+  assert.equal(app.editor.getValue(), app.assumptionsData.specifications[1].content);
+  assert.equal(app.element("#formula").value, "<<A>><>a==1");
+  await app.element("#generate").emit("click");
+  await app.element("#verify").emit("click");
+  assert.equal(app.requests[1].checker, "v1");
+  assert.equal(app.requests[2].checker, "v1");
+  assert.equal(app.requests[2].specification, app.assumptionsData.specifications[1].content);
+  app.element("#checker-select").value = "v2";
+  await app.element("#checker-select").emit("change");
+  assert.equal(app.element("#checker-select").value, "v1");
+  assert.match(app.element("#error").textContent, /require STV v1/);
+});
 
 test("file picker accepts both txt and stv specifications", () => {
   const template = fs.readFileSync(path.join(root, "templates", "index.html"), "utf8");
