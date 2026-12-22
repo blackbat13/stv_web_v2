@@ -608,7 +608,13 @@ async function submit(action) {
   }
   try {
     const response = await fetch("/api/models", { method: "POST", body });
-    const data = await response.json();
+    let data;
+    try {
+      data = await response.json();
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      throw new Error(`The server returned an invalid response (HTTP ${response.status}). Check the server logs and request timeout.`);
+    }
     if (!response.ok) throw new Error(data.error || "The request failed.");
     if (typeof data.checker_seconds !== "number" || !Number.isFinite(data.checker_seconds) || data.checker_seconds < 0) {
       throw new Error("The model checker did not report a valid run time.");

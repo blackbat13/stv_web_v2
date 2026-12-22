@@ -73,7 +73,7 @@ function createApp(requestAnimationFrame = callback => callback()) {
   const context = {
     document: { querySelector: element, createElement() { return { click() { downloads.push({ href: this.href, name: this.download }); } }; } },
     Option: function (text, value) { this.text = text; this.value = value; },
-    Blob, FormData, TextDecoder, TypeError,
+    Blob, FormData, TextDecoder, TypeError, SyntaxError,
     URL: { createObjectURL(blob) { downloads.push(blob); return "blob:test"; }, revokeObjectURL() {} },
     requestAnimationFrame,
     CodeMirror: { fromTextArea() { return editor; } },
@@ -390,6 +390,18 @@ test("invalid checker timing is reported rather than displayed", async () => {
     assert.match(app.element("#error").textContent, /valid run time/);
     assert.equal(app.element("#generation-time").textContent, "—");
   }
+});
+
+test("non-JSON server errors report the HTTP status instead of a JSON parser error", async () => {
+  const app = createApp();
+  app.editor.type("Agent A:\ninit q0");
+  app.context.fetch = async () => ({
+    ok: false, status: 502,
+    async json() { throw new SyntaxError("Unexpected token '<'"); },
+  });
+  await app.element("#generate").emit("click");
+  assert.match(app.element("#error").textContent, /invalid response \(HTTP 502\)/);
+  assert.equal(app.element("#generate").disabled, false);
 });
 
 test("statistics follow the selected model and clear when its specification changes", async () => {

@@ -40,7 +40,7 @@ def dot_text(value):
     return value.replace(r"\n", "\n").replace(r"\"", '"').replace(r"\\", "\\")
 
 
-def parse_stv2_graph(path, name, kind):
+def parse_stv_graph(path, name, kind, checker):
     quoted = r'"(?:\\.|[^"\\])*"'
     identifier = rf'(?:{quoted}|[A-Za-z0-9_]+)'
     node_pattern = re.compile(rf'\s*({identifier})\[label=({quoted}), shape="record"\]\s*')
@@ -55,7 +55,7 @@ def parse_stv2_graph(path, name, kind):
                 'fontsize=8,', 'fontname="Roboto"', ']', 'fontname=Consolas', 'layout=dot',
             ]
             if not header[0].startswith('digraph "') or not header[1].startswith('label="') or header[2:] != expected:
-                raise ModelError(f"Could not parse the {name} graph: unexpected STV v2 header.")
+                raise ModelError(f"Could not parse the {name} graph: unexpected STV header.")
             closed = False
             for line in source:
                 if line.strip() == "}":
@@ -73,14 +73,14 @@ def parse_stv2_graph(path, name, kind):
                     continue
                 match = node_pattern.fullmatch(line)
                 if not match:
-                    raise ModelError(f"Could not parse the {name} graph: unexpected STV v2 statement.")
+                    raise ModelError(f"Could not parse the {name} graph: unexpected STV statement.")
                 node_id, label = map(dot_text, match.groups())
                 nodes.append({"data": {
                     "id": node_id, "label": node_id, "details": label or node_id,
-                    "initial": node_id == "0" if kind == "local" else re.fullmatch(r"(?:0;)+", node_id) is not None,
+                    "initial": node_id == "0" if kind == "local" or checker == "v1" else re.fullmatch(r"(?:0;)+", node_id) is not None,
                 }})
             if not closed or any(line.strip() for line in source):
-                raise ModelError(f"Could not parse the {name} graph: incomplete STV v2 graph.")
+                raise ModelError(f"Could not parse the {name} graph: incomplete STV graph.")
     except UnicodeError as exc:
         raise ModelError(f"Could not parse the {name} graph: {exc}") from exc
     ids = {node["data"]["id"] for node in nodes}
@@ -92,17 +92,17 @@ def parse_stv2_graph(path, name, kind):
 
 
 def parse_graph(path, name, kind, *, checker="v2"):
-    if checker == "v2":
-        try:
-            with path.open(encoding="utf-8") as source:
-                first = source.readline()
-                second = source.readline()
-        except UnicodeError as exc:
-            raise ModelError(f"Could not parse the {name} graph: {exc}") from exc
-        if first.startswith('digraph "') and second.lstrip().startswith(('label="GlobalModel of ', 'label="LocalModel of ')):
-            if path.stat().st_size > MAX_STV2_DOT_SIZE:
-                raise ModelError(f"The {name} graph exceeds the 100 MB display limit.")
-            return parse_stv2_graph(path, name, kind)
+    try:
+        with path.open(encoding="utf-8") as source:
+            first = source.readline()
+            second = source.readline()
+    except UnicodeError as exc:
+        raise ModelError(f"Could not parse the {name} graph: {exc}") from exc
+    if first.startswith('digraph "') and second.lstrip().startswith(('label="GlobalModel of ', 'label="LocalModel of ')):
+        limit = MAX_STV2_DOT_SIZE if checker == "v2" else MAX_DOT_SIZE
+        if path.stat().st_size > limit:
+            raise ModelError(f"The {name} graph exceeds the {limit // (1024 * 1024)} MB display limit.")
+        return parse_stv_graph(path, name, kind, checker)
     if path.stat().st_size > MAX_DOT_SIZE:
         raise ModelError(f"The {name} graph is too large to display.")
     try:

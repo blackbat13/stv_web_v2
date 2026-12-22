@@ -143,6 +143,9 @@ toward gaps between incident transitions after a layout or node drag. At most
 Cytoscape's default loop positioning for responsiveness.
 The development server is intended for local, trusted use; do not expose it to
 untrusted users without appropriate isolation, resource limits and authentication.
+If running with Gunicorn, its worker timeout must allow for the 120-second
+checker timeout plus graph processing (for example, `gunicorn --timeout 180 app:app`).
+Configure any proxy timeouts accordingly.
 
 ## Tests
 

@@ -114,8 +114,38 @@ layout=dot
             self.assertTrue(graph["nodes"][0]["data"]["initial"])
             self.assertEqual([edge["data"]["kind"] for edge in graph["edges"]], ["shared", "strategy", "normal"])
             path.write_text(dot.replace('label="second"', 'unsupported="second"'), encoding="utf-8")
-            with self.assertRaisesRegex(ModelError, "unexpected STV v2 statement"):
+            with self.assertRaisesRegex(ModelError, "unexpected STV statement"):
                 parse_graph(path, "model", "global")
+
+    def test_streamed_v1_graph_preserves_states_and_parallel_transitions(self):
+        dot = '''digraph "A"{
+label="GlobalModel of A"
+edge[fontsize="10"]
+node [
+shape=circle,
+width=auto,
+color="black",
+fillcolor="#eeeeee",
+style="filled,solid",
+fontsize=8,
+fontname="Roboto"
+]
+fontname=Consolas
+layout=dot
+"0"[label="start", shape="record"]
+"1"[label="end", shape="record"]
+"0"->"1"[label="first", color="blue"]
+"0"->"1"[label="second", color="red"]
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "model.dot"
+            path.write_text(dot, encoding="utf-8")
+            with patch("app.pydot.graph_from_dot_file", side_effect=AssertionError("unexpected generic parser")):
+                graph = parse_graph(path, "model", "global", checker="v1")
+            self.assertEqual([node["data"]["id"] for node in graph["nodes"] if node["data"]["initial"]], ["0"])
+            self.assertEqual([edge["data"]["kind"] for edge in graph["edges"]], ["shared", "strategy"])
+            self.assertEqual([edge["data"]["label"] for edge in graph["edges"]], ["first", "second"])
 
     def test_v2_input_line_endings_are_normalized(self):
         def fake_run(command, **kwargs):
