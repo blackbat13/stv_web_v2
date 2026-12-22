@@ -9,6 +9,13 @@ global model when verification succeeds; blue transitions are shared actions.
 Choose between force-directed, layered, circle and grid layouts; layered is the default. The selected
 layout is used when switching models and can be reapplied with the rearrange
 button. Drag states, zoom, fit the graph, and click an element for details.
+Models with more than 1,000 states or 5,000 transitions use a fixed spatial
+overview instead of the selectable layouts. Zoom into a region to separate its
+grouped states; zoom out to group them again. Group details count internal
+transitions, while transitions between groups and parallel transitions are
+combined by direction and type. Select a combined transition to inspect its
+underlying transitions; click again to page through groups of 30. The statistics
+always count the original model.
 The initial state is marked with a green rounded rectangle in global and local models.
 Model statistics show the states and transitions in the selected graph and
 the number of agents in the system. Parallel transitions are counted separately.
@@ -125,7 +132,9 @@ strategy is present.
 Checker warnings, including deadlock warnings, appear alongside results. Checker
 output is limited to 2 MB and the checker has a 120-second timeout. Specifications
 are limited to 2 MB; graph
-files are limited to 25 MB each. Transition labels are hidden on graphs with
+files are limited to 25 MB each, or 100 MB for STV v2 generated global and local
+graphs. Large models can still exceed these limits or available memory.
+Transition labels are hidden on graphs with
 more than 100 transitions, but remain available by selecting a transition.
 Self-loop labels are placed outside the loop.
 For graphs with at most 500 states and 1,500 transitions, self-loops are directed

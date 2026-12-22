@@ -612,3 +612,54 @@ test("self-loop adjustment limits geometry reads for highly connected states", (
   assert.equal(endpointReads, 100);
   assert.ok(Number.isFinite(parseFloat(style["loop-direction"])));
 });
+
+test("large-model groups preserve counts and reveal states and transitions on zoom", () => {
+  const { context } = createApp();
+  const graph = {
+    nodes: Array.from({ length: 256 }, (_, i) => ({ data: { id: String(i), details: `state ${i}`, initial: i === 0 } })),
+    edges: [
+      { data: { id: "a", source: "0", target: "1", label: "first", kind: "shared" } },
+      { data: { id: "b", source: "0", target: "1", label: "second", kind: "shared" } },
+      { data: { id: "c", source: "0", target: "16", label: "strategy", kind: "strategy" } },
+    ],
+  };
+  const model = context.createGroupedModel(graph);
+  const overview = model.snapshot(0, null).elements;
+  const groups = overview.filter(element => element.data.grouped && element.data.count === 16);
+  assert.equal(groups.length, 16);
+  assert.equal(groups[0].data.initial, true);
+  assert.equal(groups[0].data.internal, 2);
+  assert.equal(overview.find(element => element.data.kind === "strategy").data.count, 1);
+  const zoomed = model.snapshot(3, { x1: 0, y1: 0, x2: 450, y2: 450 }).elements;
+  assert.ok(zoomed.some(element => element.data.id === "0" && element.data.details === "state 0"));
+  const parallel = zoomed.find(element => element.data.grouped && element.data.count === 2);
+  assert.ok(parallel);
+  assert.match(model.describeEdge(parallel.data), /first/);
+  assert.match(model.describeEdge(parallel.data), /second/);
+  assert.ok(zoomed.some(element => element.data.kind === "strategy"));
+});
+
+test("group identifiers cannot collide with state or transition identifiers", () => {
+  const { context } = createApp();
+  const graph = {
+    nodes: Array.from({ length: 20 }, (_, i) => ({ data: { id: i === 0 ? "__stv_group_node_0_16" : String(i) } })),
+    edges: [{ data: { id: "__stv_group__edge_0", source: "__stv_group_node_0_16", target: "19", kind: "normal" } }],
+  };
+  const elements = context.createGroupedModel(graph).snapshot(0, null).elements;
+  assert.equal(new Set(elements.map(element => element.data.id)).size, elements.length);
+});
+
+test("aggregated parallel transitions can be inspected beyond the first page", () => {
+  const { context } = createApp();
+  const graph = {
+    nodes: [{ data: { id: "a" } }, { data: { id: "b" } }],
+    edges: Array.from({ length: 35 }, (_, i) => ({
+      data: { id: `e${i}`, source: "a", target: "b", kind: "normal", label: `action-${i}` }
+    })),
+  };
+  const model = context.createGroupedModel(graph);
+  const edge = model.snapshot(3, null).elements.find(element => element.data.grouped);
+  assert.match(model.describeEdge(edge.data), /Showing 1–30 of 35/);
+  assert.match(model.describeEdge(edge.data, 30), /action-34/);
+  assert.match(model.describeEdge(edge.data, 30), /Showing 31–35 of 35/);
+});

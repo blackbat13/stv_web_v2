@@ -41,6 +41,8 @@ const MAX_SPECIFICATION_SIZE = 2 * 1024 * 1024;
 const MAX_LOOP_ADJUSTMENT_NODES = 500;
 const MAX_LOOP_ADJUSTMENT_EDGES = 1500;
 const MAX_LOOP_INCIDENT_SAMPLES = 100;
+const GROUP_GRAPH_NODES = 1000;
+const GROUP_GRAPH_EDGES = 5000;
 let sourceName = "";
 let loadingSpecification = false;
 let specificationChanged = false;
@@ -48,6 +50,7 @@ let graphs = [];
 let generated = false;
 let cy = null;
 let adjustLoops = null;
+let groupedGraph = null;
 let naturalStrategyText = "";
 let counterexampleText = "";
 let previousFormulaVariables = [];
@@ -79,8 +82,8 @@ function setBusy(busy) {
   counterexampleOption.disabled = busy;
   naturalStrategyOption.disabled = busy || onTheFlyOption.checked;
   select.disabled = busy || !graphs.length;
-  layoutSelect.disabled = busy || !cy;
-  layoutButton.disabled = busy || !cy;
+  layoutSelect.disabled = busy || !cy || !!groupedGraph;
+  layoutButton.disabled = busy || !cy || !!groupedGraph;
   fitButton.disabled = busy || !cy;
   document.querySelector("#loading").hidden = !busy;
 }
@@ -102,6 +105,7 @@ function clearVerification() {
     }
   }
   if (cy) cy.edges('[kind = "strategy"]').data("kind", "normal");
+  if (groupedGraph) groupedGraph.refresh();
 }
 
 function reset(keepFormula = false) {
@@ -113,6 +117,7 @@ function reset(keepFormula = false) {
   if (cy) cy.destroy();
   cy = null;
   adjustLoops = null;
+  groupedGraph = null;
   select.replaceChildren(new Option("No model generated", ""));
   document.querySelector("#empty").hidden = false;
   document.querySelector("#canvas-hint").hidden = true;
@@ -346,6 +351,99 @@ function runLayout(animate = false) {
   });
 }
 
+function createGroupedModel(graph) {
+  const nodes = graph.nodes;
+  const indices = new Map(nodes.map((node, index) => [node.data.id, index]));
+  let prefix = "__stv_group_";
+  while (nodes.some(node => node.data.id.startsWith(prefix)) ||
+         graph.edges.some(edge => edge.data.id && edge.data.id.startsWith(prefix))) prefix += "_";
+  let capacity = 1;
+  let side = 100;
+  while (capacity < nodes.length) {
+    capacity *= 16;
+    side *= 4;
+  }
+
+  function snapshot(zoom, extent, previousSignature) {
+    const groups = [];
+    function visit(start, size, x, y, width, forceSplit) {
+      if (start >= nodes.length) return;
+      const end = Math.min(start + size, nodes.length);
+      const visible = !extent || (x + width >= extent.x1 && x <= extent.x2 && y + width >= extent.y1 && y <= extent.y2);
+      if (size > 1 && (forceSplit || (visible && width * zoom >= 180))) {
+        const childSize = size / 16;
+        const childWidth = width / 4;
+        for (let i = 0; i < 16; i++) {
+          visit(start + i * childSize, childSize, x + (i % 4) * childWidth, y + Math.floor(i / 4) * childWidth, childWidth, false);
+        }
+      } else {
+        groups.push({ start, end, x: x + width / 2, y: y + width / 2 });
+      }
+    }
+    visit(0, capacity, 0, 0, side, true);
+    const signature = groups.map(group => `${group.start}-${group.end}`).join(",");
+    if (signature === previousSignature) return { signature };
+    const assignment = new Int32Array(nodes.length);
+    const elements = [];
+    for (let i = 0; i < groups.length; i++) {
+      const group = groups[i];
+      assignment.fill(i, group.start, group.end);
+      if (group.end - group.start === 1) {
+        group.id = nodes[group.start].data.id;
+        elements.push({ data: nodes[group.start].data, position: { x: group.x, y: group.y }, grabbable: false });
+      } else {
+        group.id = `${prefix}node_${group.start}_${group.end}`;
+        elements.push({ data: {
+          id: group.id, label: `${group.end - group.start} states`, grouped: true,
+          count: group.end - group.start,
+          initial: nodes.slice(group.start, group.end).some(node => node.data.initial),
+          internal: 0
+        }, position: { x: group.x, y: group.y }, grabbable: false });
+      }
+    }
+    const aggregated = new Map();
+    for (const edge of graph.edges) {
+      const source = groups[assignment[indices.get(edge.data.source)]];
+      const target = groups[assignment[indices.get(edge.data.target)]];
+      if (source === target && source.end - source.start > 1) {
+        elements[assignment[indices.get(edge.data.source)]].data.internal++;
+      } else {
+        const key = `${source.start}:${target.start}:${edge.data.kind}`;
+        let item = aggregated.get(key);
+        if (!item) {
+          item = { first: edge, individual: source.end - source.start === 1 && target.end - target.start === 1, data: {
+            id: `${prefix}edge_${aggregated.size}`, source: source.id, target: target.id,
+            kind: edge.data.kind, grouped: true, count: 0,
+            sourceStart: source.start, sourceEnd: source.end,
+            targetStart: target.start, targetEnd: target.end
+          } };
+          aggregated.set(key, item);
+        }
+        item.data.count++;
+      }
+    }
+    for (const item of aggregated.values()) {
+      elements.push(item.individual && item.data.count === 1 ? item.first : { data: item.data });
+    }
+    return { elements, signature };
+  }
+  function describeEdge(data, offset = 0) {
+    const matches = [];
+    let index = 0;
+    for (const edge of graph.edges) {
+      const source = indices.get(edge.data.source);
+      const target = indices.get(edge.data.target);
+      if (source >= data.sourceStart && source < data.sourceEnd &&
+          target >= data.targetStart && target < data.targetEnd && edge.data.kind === data.kind) {
+        if (index >= offset && matches.length < 30) matches.push(`${edge.data.source} → ${edge.data.target}: ${edge.data.label || "Unlabelled transition"}`);
+        index++;
+      }
+    }
+    return `${data.count} transitions\n${matches.join("\n")}${data.count > 30 ? `\nShowing ${offset + 1}–${offset + matches.length} of ${data.count}. Click again for more.` : ""}`;
+  }
+  return { snapshot, describeEdge };
+}
+
 async function displayGraph(animate = false) {
   const graph = graphs.find(item => item.id === select.value);
   if (!graph) return;
@@ -353,10 +451,16 @@ async function displayGraph(animate = false) {
     cy.destroy();
     cy = null;
     adjustLoops = null;
+    groupedGraph = null;
   }
+  const useGroups = graph.nodes.length > GROUP_GRAPH_NODES || graph.edges.length > GROUP_GRAPH_EDGES;
+  let selectedGroupEdge = null;
+  let selectedGroupOffset = 0;
   const title = graph.kind === "global" ? "Global model" : `${graph.name} · Local model`;
   document.querySelector("#graph-title").textContent = title;
-  document.querySelector("#graph-subtitle").textContent = graph.kind === "global" ? "The combined state space of the system." : `The state space of agent ${graph.name}.`;
+  document.querySelector("#graph-subtitle").textContent = useGroups
+    ? "Large model: zoom in to separate grouped states. Internal transitions are counted on each group."
+    : graph.kind === "global" ? "The combined state space of the system." : `The state space of agent ${graph.name}.`;
   document.querySelector("#breadcrumb").textContent = graph.kind === "global" ? "GLOBAL MODEL" : "LOCAL MODEL";
   document.querySelector("#state-count").textContent = graph.nodes.length;
   document.querySelector("#transition-count").textContent = graph.edges.length;
@@ -366,8 +470,8 @@ async function displayGraph(animate = false) {
   details.textContent = "Select an element in the graph to see its details.";
   cy = cytoscape({
     container: document.querySelector("#graph"),
-    elements: [...graph.nodes, ...graph.edges],
-    minZoom: 0.05,
+    elements: useGroups ? [] : [...graph.nodes, ...graph.edges],
+    minZoom: useGroups ? 0.00001 : 0.05,
     maxZoom: 3,
     style: [
       { selector: "node", style: {
@@ -379,6 +483,13 @@ async function displayGraph(animate = false) {
       { selector: "node[?initial]", style: {
         "shape": "round-rectangle", "background-color": "#dcf4e8",
         "border-color": "#168459", "border-width": 3
+      }},
+      { selector: "node[?grouped]", style: {
+        "shape": "round-rectangle", "width": 72, "height": 48,
+        "background-color": "#e6edff", "border-width": 2, "text-max-width": 70
+      }},
+      { selector: "node[?grouped][?initial]", style: {
+        "background-color": "#dcf4e8", "border-color": "#168459", "border-width": 3
       }},
       { selector: "edge", style: {
         "curve-style": "bezier", "width": 1.5, "line-color": "#a7b3c4",
@@ -397,12 +508,66 @@ async function displayGraph(animate = false) {
   });
   cy.on("tap", "node", event => {
     const node = event.target;
+    selectedGroupEdge = null;
+    if (node.data("grouped") === true) {
+      details.textContent = `${node.data("count")} grouped states\n${node.data("internal")} internal transitions\nZoom in to see individual states.`;
+      return;
+    }
     details.textContent = `${node.data("initial") ? "Initial state" : "State"} ${node.id()}\n${node.data("details").replace(/[{}]/g, "").replace(/\|/g, " · ")}`;
   });
   cy.on("tap", "edge", event => {
     const edge = event.target;
+    if (edge.data("grouped") === true) {
+      const data = edge.data();
+      if (selectedGroupEdge === edge.id()) selectedGroupOffset = selectedGroupOffset + 30 >= data.count ? 0 : selectedGroupOffset + 30;
+      else selectedGroupOffset = 0;
+      selectedGroupEdge = edge.id();
+      details.textContent = groupedGraph.describeEdge(data, selectedGroupOffset);
+      return;
+    }
+    selectedGroupEdge = null;
     details.textContent = `${edge.data("source")} → ${edge.data("target")}\n${edge.data("label") || "Unlabelled transition"}\n${edge.data("kind") === "strategy" ? "Strategy transition" : edge.data("kind") === "shared" ? "Shared transition" : "Transition"}`;
   });
+  if (useGroups) {
+    const instance = cy;
+    const model = createGroupedModel(graph);
+    let signature = "";
+    let timer;
+    const render = (zoom, extent, force = false) => {
+      const next = model.snapshot(zoom, extent, force ? null : signature);
+      if (force || next.signature !== signature) {
+        selectedGroupEdge = null;
+        signature = next.signature;
+        instance.batch(() => {
+          instance.elements().remove();
+          instance.add(next.elements);
+        });
+      }
+      if (zoom) {
+        instance.nodes("[?grouped]").style({
+          "width": 54 / zoom, "height": 36 / zoom, "font-size": 10 / zoom,
+          "text-max-width": 52 / zoom, "border-width": 2 / zoom
+        });
+        instance.edges("[?grouped]").style("width", 1.5 / zoom);
+      }
+    };
+    groupedGraph = { refresh: () => render(instance.zoom(), instance.extent(), true), describeEdge: model.describeEdge };
+    render(0, null);
+    instance.fit(undefined, 55);
+    instance.on("viewport", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (instance !== cy) return;
+        try {
+          render(instance.zoom(), instance.extent());
+        } catch (error) {
+          showError(`Could not update grouped model: ${error.message}`);
+        }
+      }, 120);
+    });
+    groupedGraph.refresh();
+    return;
+  }
   adjustLoops = setupLoopAdjustment(cy, graph);
   await runLayout(animate);
 }

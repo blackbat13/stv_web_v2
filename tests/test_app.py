@@ -84,6 +84,48 @@ class RequestTests(unittest.TestCase):
                     self.assertEqual([node["data"]["id"] for node in graph["nodes"] if node["data"]["initial"]], [initial])
                     self.assertEqual(len(graph["edges"]), 1)
 
+    def test_streamed_stv2_graph_preserves_parallel_edges_and_rejects_bad_statements(self):
+        dot = '''digraph "A"{
+label="GlobalModel of A"
+edge[fontsize="10"]
+node [
+shape=circle,
+width=auto,
+color="black",
+fillcolor="#eeeeee",
+style="filled,solid",
+fontsize=8,
+fontname="Roboto"
+]
+fontname=Consolas
+layout=dot
+"0;"[label="start\\nstate", shape="record"]
+"1;"[label="end", shape="record"]
+"0;"->"1;"[label="first", color="blue"]
+"0;"->"1;"[label="second", color="red"]
+"1;"->"0;"[label="third", color="black"]
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "model.dot"
+            path.write_text(dot, encoding="utf-8")
+            graph = parse_graph(path, "model", "global")
+            self.assertEqual(graph["nodes"][0]["data"]["details"], "start\nstate")
+            self.assertTrue(graph["nodes"][0]["data"]["initial"])
+            self.assertEqual([edge["data"]["kind"] for edge in graph["edges"]], ["shared", "strategy", "normal"])
+            path.write_text(dot.replace('label="second"', 'unsupported="second"'), encoding="utf-8")
+            with self.assertRaisesRegex(ModelError, "unexpected STV v2 statement"):
+                parse_graph(path, "model", "global")
+
+    def test_v2_input_line_endings_are_normalized(self):
+        def fake_run(command, **kwargs):
+            self.assertEqual((Path(kwargs["cwd"]) / "model.txt").read_bytes(), b"one\ntwo\nthree\n")
+            kwargs["stdout"].write(b"Verification result: TRUE\n")
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch("app.subprocess.run", side_effect=fake_run):
+            run_checker(b"one\r\ntwo\rthree\n", True, on_the_fly=True)
+
     def test_timeout_is_reported(self):
         with patch("app.subprocess.run", side_effect=subprocess.TimeoutExpired("stv", 120)):
             response = self.upload(b"model")

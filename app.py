@@ -17,6 +17,7 @@ CHECKER = ROOT / "model_checkers" / "stv_v2" / "stv"
 CHECKER_V1 = ROOT / "model_checkers" / "stv_v1" / "stv.pyz"
 MAX_INPUT_SIZE = 2 * 1024 * 1024
 MAX_DOT_SIZE = 25 * 1024 * 1024
+MAX_STV2_DOT_SIZE = 100 * 1024 * 1024
 MAX_FORMULA_SIZE = 32 * 1024
 MAX_OUTPUT_SIZE = 2 * 1024 * 1024
 MAX_ASSUMPTIONS_SIZE = 16 * 1024 * 1024
@@ -39,7 +40,69 @@ def dot_text(value):
     return value.replace(r"\n", "\n").replace(r"\"", '"').replace(r"\\", "\\")
 
 
+def parse_stv2_graph(path, name, kind):
+    quoted = r'"(?:\\.|[^"\\])*"'
+    identifier = rf'(?:{quoted}|[A-Za-z0-9_]+)'
+    node_pattern = re.compile(rf'\s*({identifier})\[label=({quoted}), shape="record"\]\s*')
+    edge_pattern = re.compile(rf'\s*({identifier})->({identifier})\[label=({quoted})(?:, color=({quoted}))?\]\s*')
+    nodes, edges = [], []
+    try:
+        with path.open(encoding="utf-8") as source:
+            header = [next(source, "").strip() for _ in range(14)]
+            expected = [
+                'edge[fontsize="10"]', 'node [', 'shape=circle,', 'width=auto,',
+                'color="black",', 'fillcolor="#eeeeee",', 'style="filled,solid",',
+                'fontsize=8,', 'fontname="Roboto"', ']', 'fontname=Consolas', 'layout=dot',
+            ]
+            if not header[0].startswith('digraph "') or not header[1].startswith('label="') or header[2:] != expected:
+                raise ModelError(f"Could not parse the {name} graph: unexpected STV v2 header.")
+            closed = False
+            for line in source:
+                if line.strip() == "}":
+                    closed = True
+                    break
+                match = edge_pattern.fullmatch(line)
+                if match:
+                    source_id, target_id, label, color = match.groups()
+                    color = dot_text(color).lower()
+                    edges.append({"data": {
+                        "id": f"edge-{len(edges)}", "source": dot_text(source_id),
+                        "target": dot_text(target_id), "label": dot_text(label),
+                        "kind": "strategy" if color == "red" else "shared" if color == "blue" else "normal",
+                    }})
+                    continue
+                match = node_pattern.fullmatch(line)
+                if not match:
+                    raise ModelError(f"Could not parse the {name} graph: unexpected STV v2 statement.")
+                node_id, label = map(dot_text, match.groups())
+                nodes.append({"data": {
+                    "id": node_id, "label": node_id, "details": label or node_id,
+                    "initial": node_id == "0" if kind == "local" else re.fullmatch(r"(?:0;)+", node_id) is not None,
+                }})
+            if not closed or any(line.strip() for line in source):
+                raise ModelError(f"Could not parse the {name} graph: incomplete STV v2 graph.")
+    except UnicodeError as exc:
+        raise ModelError(f"Could not parse the {name} graph: {exc}") from exc
+    ids = {node["data"]["id"] for node in nodes}
+    if not nodes:
+        raise ModelError(f"The {name} graph contains no states.")
+    if len(ids) != len(nodes) or any(edge["data"]["source"] not in ids or edge["data"]["target"] not in ids for edge in edges):
+        raise ModelError(f"The {name} graph contains duplicate or missing states.")
+    return {"id": path.name, "name": name, "kind": kind, "nodes": nodes, "edges": edges}
+
+
 def parse_graph(path, name, kind, *, checker="v2"):
+    if checker == "v2":
+        try:
+            with path.open(encoding="utf-8") as source:
+                first = source.readline()
+                second = source.readline()
+        except UnicodeError as exc:
+            raise ModelError(f"Could not parse the {name} graph: {exc}") from exc
+        if first.startswith('digraph "') and second.lstrip().startswith(('label="GlobalModel of ', 'label="LocalModel of ')):
+            if path.stat().st_size > MAX_STV2_DOT_SIZE:
+                raise ModelError(f"The {name} graph exceeds the 100 MB display limit.")
+            return parse_stv2_graph(path, name, kind)
     if path.stat().st_size > MAX_DOT_SIZE:
         raise ModelError(f"The {name} graph is too large to display.")
     try:
@@ -212,6 +275,8 @@ def run_checker(content, verify, formula=None, *, on_the_fly=False, epsilon=Fals
         workdir = Path(directory)
         if checker == "v1" and formula is not None:
             content = replace_formula(content.decode("utf-8"), formula).encode("utf-8")
+        if checker == "v2":
+            content = content.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
         (workdir / "model.txt").write_bytes(content)
         if checker == "v1":
             command = [sys.executable, str(executable.resolve()), "model.txt", "--dot-dir", "."]
