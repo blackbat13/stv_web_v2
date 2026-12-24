@@ -5,6 +5,8 @@ const select = document.querySelector("#graph-select");
 const layoutSelect = document.querySelector("#layout-select");
 const layoutButton = document.querySelector("#layout");
 const fitButton = document.querySelector("#fit");
+const exportFormat = document.querySelector("#export-format");
+const exportButton = document.querySelector("#export-graph");
 const resultBox = document.querySelector("#result");
 const errorBox = document.querySelector("#error");
 const warningsBox = document.querySelector("#checker-warnings");
@@ -99,6 +101,8 @@ function setBusy(busy) {
   layoutSelect.disabled = busy || !cy || !!groupedGraph;
   layoutButton.disabled = busy || !cy || !!groupedGraph;
   fitButton.disabled = busy || !cy;
+  exportFormat.disabled = busy || !cy;
+  exportButton.disabled = busy || !cy;
   document.querySelector("#loading").hidden = !busy;
 }
 
@@ -469,6 +473,67 @@ function createGroupedModel(graph) {
     return `${data.count} transitions\n${matches.join("\n")}${data.count > 30 ? `\nShowing ${offset + 1}–${offset + matches.length} of ${data.count}. Click again for more.` : ""}`;
   }
   return { snapshot, describeEdge };
+}
+
+function graphAsDot(graph) {
+  const quote = value => `"${String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r\n?|\n/g, "\\n")}"`;
+  const lines = ["digraph model {"];
+  for (const { data } of graph.nodes) {
+    const attributes = [`label=${quote(data.label)}`, `tooltip=${quote(data.details)}`];
+    if (data.initial) attributes.push('shape="box"', 'style="rounded,filled"', 'fillcolor="#dcf4e8"', 'color="#168459"');
+    lines.push(`  ${quote(data.id)} [${attributes.join(", ")}];`);
+  }
+  for (const { data } of graph.edges) {
+    const color = data.kind === "strategy" ? "#e35d55" : data.kind === "shared" ? "#648fc4" : "#a7b3c4";
+    lines.push(`  ${quote(data.source)} -> ${quote(data.target)} [label=${quote(data.label || "")}, color="${color}"];`);
+  }
+  lines.push("}");
+  return lines.join("\n") + "\n";
+}
+
+function exportGraph() {
+  const graph = graphs.find(item => item.id === select.value);
+  if (!cy || !graph) throw new Error("No model is available.");
+  const format = exportFormat.value;
+  let blob;
+  if (format === "png") {
+    blob = cy.png({ full: true, bg: "#ffffff", output: "blob" });
+    if (!(blob instanceof Blob) || !blob.size) throw new Error("Could not render the PNG image.");
+  } else if (format === "svg") {
+    const renderer = cy.renderer();
+    const usePaths = renderer.usePaths;
+    let svg;
+    try {
+      const bounds = cy.elements().boundingBox();
+      const context = new C2S(Math.ceil(bounds.w), Math.ceil(bounds.h));
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, Math.ceil(bounds.w), Math.ceil(bounds.h));
+      context.translate(-bounds.x1, -bounds.y1);
+      // The SVG canvas cannot render Cytoscape's cached Path2D objects.
+      renderer.usePaths = () => false;
+      renderer.drawElements(context, renderer.getCachedZSortedEles());
+      svg = context.getSerializedSvg();
+    } finally {
+      renderer.usePaths = usePaths;
+    }
+    if (!svg || !svg.includes("<svg")) throw new Error("Could not render the SVG image.");
+    blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+  } else if (format === "dot") {
+    blob = new Blob([graphAsDot(graph)], { type: "text/vnd.graphviz;charset=utf-8" });
+  } else {
+    throw new Error("Unsupported export format.");
+  }
+  const name = graph.kind === "global" ? "global-model" : `${graph.name}-local-model`;
+  const filename = name.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^\.+/, "").slice(0, 100) || "model";
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${filename}.${format}`;
+    link.click();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 async function displayGraph(animate = false) {
@@ -872,3 +937,11 @@ select.addEventListener("change", () => showLoading("Loading model", "Could not 
 layoutSelect.addEventListener("change", () => showLoading("Arranging model", "Could not arrange model", () => runLayout(true)));
 layoutButton.addEventListener("click", () => showLoading("Arranging model", "Could not arrange model", () => runLayout(true)));
 fitButton.addEventListener("click", () => cy && cy.fit(undefined, 55));
+exportButton.addEventListener("click", () => {
+  showError("");
+  try {
+    exportGraph();
+  } catch (error) {
+    showError(`Could not export model: ${error.message}`);
+  }
+});

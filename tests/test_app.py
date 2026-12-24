@@ -64,6 +64,12 @@ class RequestTests(unittest.TestCase):
             response.close()
         self.assertEqual(self.client.get("/assets/codemirror/other.js").status_code, 404)
 
+    @unittest.skipUnless((ROOT / "node_modules" / "canvas2svg" / "canvas2svg.js").is_file(), "Requires npm install")
+    def test_graph_export_asset(self):
+        response = self.client.get("/assets/canvas2svg.js")
+        self.assertEqual(response.status_code, 200)
+        response.close()
+
     def test_extract_formula_before_or_after_agents(self):
         self.assertEqual(extract_formula("Agent A:\ninit q0\nFORMULA: <<A>><>\n(x == 1)\n"), "<<A>><>\n(x == 1)")
         self.assertEqual(extract_formula("FORMULA: <<A>><>\n(x == 1)\n\nAgent A:\ninit q0\n"), "<<A>><>\n(x == 1)")

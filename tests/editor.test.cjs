@@ -42,12 +42,16 @@ function createApp(requestAnimationFrame = callback => callback()) {
   }
   const graph = {
     listeners: {},
+    png(options) { this.exportOptions = options; return new Blob(["png"], { type: "image/png" }); },
+    renderer() { return this.graphRenderer || (this.graphRenderer = {
+      usePaths() {}, getCachedZSortedEles() { return []; }, drawElements() {},
+    }); },
     on(event, selector, handler) { this.listeners[`${event}:${selector}`] = handler; },
     destroy() {},
     edges() { return { data() {} }; },
     collection() { return { ids: [], merge(nodes) { this.ids.push(...nodes); } }; },
     elements() {
-      return { components() { return [
+      return { boundingBox() { return { x1: 0, y1: 0, w: 100, h: 100 }; }, components() { return [
         { nodes() { return { roots() { return []; }, first() { return ["cyclic"]; } }; } },
         { nodes() { return { roots() { return ["root"]; }, first() { return ["unused"]; } }; } },
       ]; } };
@@ -76,6 +80,7 @@ function createApp(requestAnimationFrame = callback => callback()) {
     Blob, FormData, TextDecoder, TypeError, SyntaxError,
     URL: { createObjectURL(blob) { downloads.push(blob); return "blob:test"; }, revokeObjectURL() {} },
     requestAnimationFrame,
+    C2S: function () { this.fillRect = () => {}; this.translate = () => {}; this.getSerializedSvg = () => "<svg></svg>"; },
     CodeMirror: { fromTextArea() { return editor; } },
     cytoscape(options) { graph.styles = options.style; return graph; },
     async fetch(url, options) {
@@ -114,6 +119,9 @@ function createApp(requestAnimationFrame = callback => callback()) {
     },
   };
   element("#layout-select").value = template.match(/<option value="([^"]+)" selected>Layered<\/option>/)[1];
+  element("#export-format").value = "png";
+  element("#export-format").disabled = true;
+  element("#export-graph").disabled = true;
   element("#checker-select").value = "v2";
   element("#algorithm").value = "fixpoint";
   vm.runInNewContext(source, context);
@@ -526,6 +534,73 @@ test("selected layout is applied, reapplied and preserved across model switches"
   assert.match(app.element("#error").textContent, /Could not arrange model: layout failed/);
   assert.equal(app.element("#layout-select").disabled, false);
   assert.equal(app.element("#loading").hidden, true);
+});
+
+test("exports selected graph images and reconstructed DOT, and disables export on reset", async () => {
+  const app = createApp();
+  assert.equal(app.element("#export-graph").disabled, true);
+  app.editor.type("Agent A:\ninit q0");
+  const local = app.responseGraphs[1];
+  local.name = "Agent / A";
+  local.nodes[0].data = { id: 'a"\\', label: "A", details: "line 1\nline 2", initial: true };
+  local.nodes[1].data = { id: "b", label: "B", details: "B" };
+  local.edges = [
+    { data: { source: 'a"\\', target: "b", label: 'go "now"', kind: "strategy" } },
+    { data: { source: 'a"\\', target: "b", label: "other", kind: "shared" } },
+  ];
+  await app.element("#generate").emit("click");
+  assert.equal(app.element("#export-graph").disabled, false);
+  await app.element("#export-graph").emit("click");
+  assert.equal(app.downloads[0].type, "image/png");
+  assert.equal(app.downloads[1].name, "global-model.png");
+  assert.equal(app.graph.exportOptions.full, true);
+
+  app.element("#graph-select").value = "local";
+  await app.element("#graph-select").emit("change");
+  app.element("#export-format").value = "svg";
+  await app.element("#export-graph").emit("click");
+  assert.equal(await app.downloads[2].text(), "<svg></svg>");
+  assert.equal(app.downloads[3].name, "Agent-A-local-model.svg");
+  app.element("#export-format").value = "dot";
+  await app.element("#export-graph").emit("click");
+  const dot = await app.downloads[4].text();
+  assert.match(dot, /"a\\"\\\\" \[label="A", tooltip="line 1\\nline 2", shape="box"/);
+  assert.match(dot, /label="go \\"now\\"", color="#e35d55"/);
+  assert.match(dot, /label="other", color="#648fc4"/);
+  assert.equal((dot.match(/ -> /g) || []).length, 2);
+  assert.equal(app.downloads[5].name, "Agent-A-local-model.dot");
+
+  app.editor.type("Agent B:\ninit q0");
+  assert.equal(app.element("#export-graph").disabled, true);
+  assert.equal(app.element("#export-format").disabled, true);
+});
+
+test("reports export errors and restores the SVG renderer", async () => {
+  const app = createApp();
+  app.editor.type("Agent A:\ninit q0");
+  await app.element("#generate").emit("click");
+  app.element("#export-format").value = "svg";
+  const renderer = app.graph.renderer();
+  const usePaths = renderer.usePaths;
+  renderer.drawElements = () => { throw new Error("render failed"); };
+  await app.element("#export-graph").emit("click");
+  assert.equal(renderer.usePaths, usePaths);
+  assert.match(app.element("#error").textContent, /Could not export model: render failed/);
+  assert.equal(app.downloads.length, 0);
+});
+
+test("DOT exports original states and transitions rather than grouped elements", () => {
+  const app = createApp();
+  const nodes = Array.from({ length: 1001 }, (_, i) => ({ data: {
+    id: `${i}`, label: `${i}`, details: `state ${i}`, initial: i === 0,
+  } }));
+  const edges = Array.from({ length: 1000 }, (_, i) => ({ data: {
+    source: `${i}`, target: `${i + 1}`, label: "go", kind: "normal",
+  } }));
+  const dot = app.context.graphAsDot({ nodes, edges });
+  assert.equal((dot.match(/ -> /g) || []).length, 1000);
+  assert.equal((dot.match(/tooltip=/g) || []).length, 1001);
+  assert.doesNotMatch(dot, /grouped|states"/);
 });
 
 test("self-loops avoid incident edges and update after a neighboring node moves", () => {

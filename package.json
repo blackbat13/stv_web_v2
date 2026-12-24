@@ -2,6 +2,7 @@
   "private": true,
   "description": "Browser graph renderer for the STV workbench",
   "dependencies": {
+    "canvas2svg": "^1.0.16",
     "codemirror": "^5.65.20",
     "cytoscape": "^3.33.1"
   }

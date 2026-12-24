@@ -9,6 +9,12 @@ global model when verification succeeds; blue transitions are shared actions.
 Choose between force-directed, layered, circle and grid layouts; layered is the default. The selected
 layout is used when switching models and can be reapplied with the rearrange
 button. Drag states, zoom, fit the graph, and click an element for details.
+Export the selected model using **Export** in the graph toolbar. PNG and SVG
+contain the complete currently displayed graph, including its layout and
+strategy highlighting; for large models they show the current grouped overview.
+DOT exports the complete underlying model, including parallel transitions and
+state details, rather than the grouped overview. DOT is reconstructed from the
+displayed model data and does not preserve the checker's original DOT formatting.
 Models with more than 1,000 states or 5,000 transitions use a fixed spatial
 overview instead of the selectable layouts. Zoom into a region to separate its
 grouped states; zoom out to group them again. Group details count internal

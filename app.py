@@ -445,6 +445,11 @@ def cytoscape():
     return send_from_directory(ROOT / "node_modules" / "cytoscape" / "dist", "cytoscape.min.js")
 
 
+@app.get("/assets/canvas2svg.js")
+def canvas2svg():
+    return send_from_directory(ROOT / "node_modules" / "canvas2svg", "canvas2svg.js")
+
+
 @app.get("/assets/codemirror/<filename>")
 def codemirror_asset(filename):
     if filename not in {"codemirror.js", "codemirror.css"}:
