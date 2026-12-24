@@ -511,6 +511,57 @@ class CheckerIntegrationTests(unittest.TestCase):
 
 @unittest.skipUnless(CHECKER_V1.is_file(), "Requires the STV v1 Python archive")
 class V1IntegrationTests(unittest.TestCase):
+    def test_synchronous_models_generate_and_verify_without_specifications(self):
+        cases = {
+            "tianji": {"horses": "1"},
+            "castles": {"castle_sizes": "1, 1, 1", "castle_life": "1 1 1"},
+            "bridge": {"cards_available": "1", "end_cards": "1", "hand_north": "144",
+                       "hand_east": "143", "hand_south": "142", "hand_west": "141"},
+        }
+        with app.test_client() as client:
+            for model, parameters in cases.items():
+                for action, algorithm in (("generate", "fixpoint"), ("verify", "fixpoint"), ("verify", "domino")):
+                    with self.subTest(model=model, action=action, algorithm=algorithm):
+                        response = client.post("/api/models", data={
+                            "checker": "v1", "synchronous": model, "action": action,
+                            "algorithm": algorithm, **parameters,
+                        })
+                        self.assertEqual(response.status_code, 200, response.json)
+                        graphs = response.json["graphs"]
+                        self.assertEqual([graph["kind"] for graph in graphs], ["global"])
+                        self.assertTrue(graphs[0]["nodes"])
+                        self.assertEqual([n["data"]["id"] for n in graphs[0]["nodes"] if n["data"]["initial"]], ["0"])
+                        if action == "verify":
+                            self.assertIsInstance(response.json["result"], bool)
+                            self.assertIn("Domino DFS" if algorithm == "domino" else "approximation",
+                                          response.json["verification_details"])
+                            if model == "bridge":
+                                self.assertTrue(response.json["result"])
+                                self.assertTrue(any(edge["data"]["kind"] == "strategy" for edge in graphs[0]["edges"]))
+                        else:
+                            self.assertTrue(response.json["formula"])
+
+    def test_synchronous_input_validation(self):
+        base = {"checker": "v1", "synchronous": "tianji", "horses": "1", "action": "verify"}
+        invalid = (
+            {"checker": "v2"}, {"synchronous": "unknown"}, {"horses": ""},
+            {"horses": "--verify"}, {"castle_sizes": "1 1 1"}, {"reduce": "1"},
+            {"formula": "<<A>> F x"}, {"file": (io.BytesIO(b"model"), "model.stv")},
+        )
+        with app.test_client() as client:
+            for changes in invalid:
+                with self.subTest(changes=changes):
+                    response = client.post("/api/models", data={**base, **changes})
+                    self.assertEqual(response.status_code, 400, response.json)
+            response = client.post("/api/models", data={**base, "horses": "0"})
+            self.assertEqual(response.status_code, 422, response.json)
+            response = client.post("/api/models", data={
+                "checker": "v1", "action": "generate", "synchronous": "bridge",
+                "cards_available": "1", "end_cards": "1", "hand_north": "144",
+                "hand_east": "144", "hand_south": "142", "hand_west": "141",
+            })
+            self.assertEqual(response.status_code, 422, response.json)
+
     def test_generation_and_both_verification_methods(self):
         sample = SAMPLE.read_bytes()
         generated = run_checker(sample, False, checker="v1")

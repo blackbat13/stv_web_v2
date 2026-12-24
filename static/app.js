@@ -12,6 +12,15 @@ const details = document.querySelector("#details");
 const formulaInput = document.querySelector("#formula");
 const checkerSelect = document.querySelector("#checker-select");
 const algorithmSelect = document.querySelector("#algorithm");
+const synchronousSelect = document.querySelector("#synchronous-model");
+const synchronousFields = {
+  tianji: ["horses"],
+  castles: ["castle-sizes", "castle-life"],
+  bridge: ["cards-available", "end-cards", "hand-north", "hand-east", "hand-south", "hand-west"],
+};
+const synchronousFormulas = {
+  tianji: "<<TianJi>> F win", castles: "<<c0>> F defeated_2", bridge: "<<N>> F win",
+};
 const reduceOption = document.querySelector("#reduce");
 const reductionVarsInput = document.querySelector("#reduction-vars");
 const epsilonOption = document.querySelector("#epsilon");
@@ -63,17 +72,22 @@ function showError(message) {
 
 function setBusy(busy) {
   const hasSpecification = !!specificationEditor.getValue().trim();
-  fileInput.disabled = busy;
-  openEditorButton.disabled = busy;
+  const synchronous = checkerSelect.value === "v1" && synchronousSelect.value;
+  fileInput.disabled = busy || !!synchronous;
+  openEditorButton.disabled = busy || !!synchronous;
   specificationEditor.setOption("readOnly", busy);
-  formulaInput.disabled = busy || !hasSpecification;
-  generateButton.disabled = busy || !hasSpecification;
-  assumptionsButton.disabled = busy || !hasSpecification || checkerSelect.value !== "v1";
+  formulaInput.disabled = busy || !!synchronous || !hasSpecification;
+  generateButton.disabled = busy || (!synchronous && !hasSpecification);
+  assumptionsButton.disabled = busy || !!synchronous || !hasSpecification || checkerSelect.value !== "v1";
   assumptionSelect.disabled = busy || !assumptionSpecifications.length;
   loadAssumptionButton.disabled = busy || !assumptionSpecifications.length;
   downloadAssumptionButton.disabled = busy || !assumptionSpecifications.length;
-  verifyButton.disabled = busy || !hasSpecification || !formulaInput.value.trim();
+  verifyButton.disabled = busy || (!synchronous && (!hasSpecification || !formulaInput.value.trim()));
   checkerSelect.disabled = busy;
+  synchronousSelect.disabled = busy;
+  for (const fields of Object.values(synchronousFields)) {
+    for (const id of fields) document.querySelector(`#${id}`).disabled = busy;
+  }
   algorithmSelect.disabled = busy;
   reduceOption.disabled = busy;
   reductionVarsInput.disabled = busy || !reduceOption.checked;
@@ -147,11 +161,24 @@ function requiresV1(specification) {
 
 function updateCheckerDisplay() {
   const isV1 = checkerSelect.value === "v1";
+  const synchronous = isV1 && synchronousSelect.value;
   document.querySelector("#checker-version").textContent = isV1 ? "STV v1" : "STV v2";
   document.querySelector("#v1-generation-options").hidden = !isV1;
   document.querySelector("#v1-verification-options").hidden = !isV1;
   document.querySelector("#v2-generation-options").hidden = isV1;
   document.querySelector("#v2-verification-options").hidden = isV1;
+  document.querySelector("#specification-source").hidden = !!synchronous;
+  document.querySelector("#synchronous-options").hidden = !synchronous;
+  document.querySelector("#v1-specification-options").hidden = !!synchronous;
+  for (const name of Object.keys(synchronousFields)) {
+    document.querySelector(`#${name}-options`).hidden = synchronous !== name;
+  }
+  document.querySelector("#formula-help").textContent = synchronous
+    ? "This model uses a fixed winning condition; the formula cannot be edited."
+    : "Enter the expression without the FORMULA: prefix.";
+  document.querySelector("#formula-intro").textContent = synchronous
+    ? "The selected model's built-in winning condition is shown below."
+    : "Edit the formula to check. Changes do not modify your specification file.";
 }
 
 function selectV1ForSpecification(text) {
@@ -464,7 +491,8 @@ async function displayGraph(animate = false) {
   document.querySelector("#breadcrumb").textContent = graph.kind === "global" ? "GLOBAL MODEL" : "LOCAL MODEL";
   document.querySelector("#state-count").textContent = graph.nodes.length;
   document.querySelector("#transition-count").textContent = graph.edges.length;
-  document.querySelector("#agent-count").textContent = graphs.filter(item => item.kind === "local").length;
+  document.querySelector("#agent-count").textContent = checkerSelect.value === "v1" && synchronousSelect.value
+    ? "—" : graphs.filter(item => item.kind === "local").length;
   document.querySelector("#empty").hidden = true;
   document.querySelector("#canvas-hint").hidden = false;
   details.textContent = "Select an element in the graph to see its details.";
@@ -574,10 +602,11 @@ async function displayGraph(animate = false) {
 
 async function submit(action) {
   const text = specificationEditor.getValue();
-  if (!text.trim()) return;
+  const synchronous = checkerSelect.value === "v1" && synchronousSelect.value;
+  if (!synchronous && !text.trim()) return;
   showError("");
   const specification = new Blob([text], { type: "text/plain;charset=utf-8" });
-  if (specification.size > MAX_SPECIFICATION_SIZE) {
+  if (!synchronous && specification.size > MAX_SPECIFICATION_SIZE) {
     showError("The specification must be no larger than 2 MB.");
     return;
   }
@@ -587,13 +616,22 @@ async function submit(action) {
   const isV1 = checkerSelect.value === "v1";
   const onTheFly = !isV1 && action === "verify" && onTheFlyOption.checked;
   const body = new FormData();
-  body.append("file", specification, "model.txt");
+  if (synchronous) {
+    body.append("synchronous", synchronous);
+    for (const id of synchronousFields[synchronous]) {
+      body.append(id.replaceAll("-", "_"), document.querySelector(`#${id}`).value);
+    }
+  } else {
+    body.append("file", specification, "model.txt");
+  }
   body.append("action", action);
   body.append("checker", isV1 ? "v1" : "v2");
   if (isV1) {
-    body.append("reduce", reduceOption.checked ? "1" : "0");
-    if (reduceOption.checked) body.append("reduction_vars", reductionVarsInput.value);
-    if ((action === "verify" || reduceOption.checked) && formulaInput.value.trim()) body.append("formula", formulaInput.value);
+    if (!synchronous) {
+      body.append("reduce", reduceOption.checked ? "1" : "0");
+      if (reduceOption.checked) body.append("reduction_vars", reductionVarsInput.value);
+      if ((action === "verify" || reduceOption.checked) && formulaInput.value.trim()) body.append("formula", formulaInput.value);
+    }
     if (action === "verify") body.append("algorithm", algorithmSelect.value);
   } else {
     body.append("epsilon", epsilonOption.checked ? "1" : "0");
@@ -740,10 +778,24 @@ checkerSelect.addEventListener("change", () => {
     setBusy(false);
     return;
   }
+  if (checkerSelect.value === "v2" && synchronousSelect.value) {
+    synchronousSelect.value = "";
+    formulaInput.value = extractFormula(specificationEditor.getValue());
+  }
   updateCheckerDisplay();
   updateReductionVariables();
   reset(true);
 });
+synchronousSelect.addEventListener("change", () => {
+  formulaInput.value = synchronousSelect.value
+    ? synchronousFormulas[synchronousSelect.value] : extractFormula(specificationEditor.getValue());
+  updateCheckerDisplay();
+  updateReductionVariables();
+  reset(true);
+});
+for (const fields of Object.values(synchronousFields)) {
+  for (const id of fields) document.querySelector(`#${id}`).addEventListener("input", () => reset(true));
+}
 assumptionsButton.addEventListener("click", generateAssumptions);
 loadAssumptionButton.addEventListener("click", () => {
   const item = selectedAssumption();

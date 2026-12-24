@@ -24,6 +24,7 @@
       <p class="intro">Generate and investigate strategic models, one state at a time.</p>
 
       <div class="section-title"><span>SPECIFICATION</span><span class="section-index">01</span></div>
+      <div id="specification-source">
       <input id="model-file" class="sr-only" type="file" accept=".txt,.stv,text/plain" aria-label="Choose a model specification file">
       <label class="upload" for="model-file">
         <span class="upload-icon">↑</span>
@@ -33,11 +34,42 @@
       </label>
       <button id="open-editor" class="button secondary editor-button" type="button">✎ &nbsp; Edit specification</button>
       <p id="model-source" class="formula-help" role="status">Load a file or write a specification in the editor.</p>
+      </div>
       <label class="field-label" for="checker-select">MODEL CHECKER <span>AVAILABLE</span></label>
       <select id="checker-select" class="checker-select"><option value="v2">STV v2</option><option value="v1">STV v1</option></select>
       <button id="open-bisimulation" class="button secondary editor-button" type="button">A-bisimulation · STV v1</button>
       <div id="v2-generation-options"><label class="option"><input id="epsilon" type="checkbox"><span>Add epsilon transitions</span></label></div>
       <div id="v1-generation-options" hidden>
+        <label class="field-label" for="synchronous-model">MODEL SOURCE</label>
+        <select id="synchronous-model" class="checker-select">
+          <option value="">Specification</option><option value="tianji">Tian Ji</option><option value="castles">Castles</option><option value="bridge">Bridge</option>
+        </select>
+        <div id="synchronous-options" hidden>
+          <p class="formula-help">Built-in synchronous models need no specification. Only the global model is generated. Verification uses the fixed formula shown below.</p>
+          <div id="tianji-options" hidden>
+            <label class="field-label" for="horses">HORSES PER PLAYER</label>
+            <input id="horses" class="checker-select" type="number" min="1" step="1" value="1">
+          </div>
+          <div id="castles-options" hidden>
+            <label class="field-label" for="castle-sizes">AGENTS PER CASTLE</label>
+            <input id="castle-sizes" class="checker-select" value="1 1 1">
+            <label class="field-label" for="castle-life">LIFE PER CASTLE</label>
+            <input id="castle-life" class="checker-select" value="1 1 1">
+            <p class="formula-help">Enter three positive integers in castle order.</p>
+          </div>
+          <div id="bridge-options" hidden>
+            <label class="field-label" for="cards-available">NUMBER OF RANKS (1–13)</label>
+            <input id="cards-available" class="checker-select" type="number" min="1" max="13" step="1" value="1">
+            <label class="field-label" for="end-cards">CARDS PER PLAYER</label>
+            <input id="end-cards" class="checker-select" type="number" min="1" step="1" value="1">
+            <label class="field-label" for="hand-north">NORTH HAND</label><input id="hand-north" class="checker-select" value="144">
+            <label class="field-label" for="hand-east">EAST HAND</label><input id="hand-east" class="checker-select" value="143">
+            <label class="field-label" for="hand-south">SOUTH HAND</label><input id="hand-south" class="checker-select" value="142">
+            <label class="field-label" for="hand-west">WEST HAND</label><input id="hand-west" class="checker-select" value="141">
+            <p class="formula-help">Each hand is a comma-separated list of distinct cards. Card = rank × 10 + suit; ranks start at 14 (ace), suits 4, 3, 2, 1 are spades, hearts, diamonds, clubs. East/West allocations are generated; verification starts at the supplied deal.</p>
+          </div>
+        </div>
+        <div id="v1-specification-options">
         <div class="assumptions">
           <label class="field-label">ASSUME-GUARANTEE REASONING</label>
           <p class="formula-help">Generate a global specification and one synchronous specification for each group with a formula. This does not verify them.</p>
@@ -56,11 +88,12 @@
           <textarea id="reduction-vars" rows="3" placeholder="Variable names, separated by commas or spaces"></textarea>
           <p class="formula-help">Formula variables are filled in automatically; include any additional variables to preserve. Reduction is experimental and may not preserve equivalence.</p>
         </div>
+        </div>
       </div>
       <button id="generate" class="button primary" disabled>Generate models <span>→</span></button>
 
       <div class="section-title verify-title"><span>VERIFICATION</span><span class="section-index">02</span></div>
-      <p class="helper">Edit the formula to check. Changes do not modify your specification file.</p>
+      <p id="formula-intro" class="helper">Edit the formula to check. Changes do not modify your specification file.</p>
       <label class="field-label" for="formula">FORMULA TO VERIFY</label>
       <textarea id="formula" rows="4" placeholder="Load or write a specification to edit its formula" disabled aria-describedby="formula-help"></textarea>
       <p id="formula-help" class="formula-help">Enter the expression without the FORMULA: prefix.</p>

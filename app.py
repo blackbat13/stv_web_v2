@@ -43,7 +43,7 @@ def dot_text(value):
 def parse_stv_graph(path, name, kind, checker):
     quoted = r'"(?:\\.|[^"\\])*"'
     identifier = rf'(?:{quoted}|[A-Za-z0-9_]+)'
-    node_pattern = re.compile(rf'\s*({identifier})\[label=({quoted}), shape="record"\]\s*')
+    node_pattern = re.compile(rf'\s*({identifier})\[label=({quoted}), shape="(?:record|box)"\]\s*')
     edge_pattern = re.compile(rf'\s*({identifier})->({identifier})\[label=({quoted})(?:, color=({quoted}))?\]\s*')
     nodes, edges = [], []
     try:
@@ -170,6 +170,39 @@ def requires_v1(specification):
     return re.search(r"^[ \t]*(?:SEMANTICS[ \t]*:|Group[ \t]+[^\r\n:]+[ \t]*:)", specification, re.MULTILINE) is not None
 
 
+SYNCHRONOUS_FORMULAS = {
+    "tianji": "<<TianJi>> F win",
+    "castles": "<<c0>> F defeated_2",
+    "bridge": "<<N>> F win",
+}
+
+
+def synchronous_arguments(model, form):
+    fields = {
+        "tianji": ("horses",),
+        "castles": ("castle_sizes", "castle_life"),
+        "bridge": ("cards_available", "end_cards", "hand_north", "hand_east", "hand_south", "hand_west"),
+    }
+    if model not in fields:
+        raise ModelError("Choose a valid synchronous model.")
+    if any(form.get(name) is not None for name in set().union(*fields.values()) - set(fields[model])):
+        raise ModelError("Parameters for other synchronous models are not allowed.")
+    arguments = []
+    for name in fields[model]:
+        value = form.get(name, "").strip()
+        parts = re.split(r"[\s,]+", value) if value else []
+        expected = 3 if name.startswith("castle_") else None if name.startswith("hand_") else 1
+        if not parts or (expected is not None and len(parts) != expected) or any(
+            not re.fullmatch(r"[0-9]{1,6}", part) for part in parts
+        ):
+            raise ModelError(f"Invalid value for {name.replace('_', ' ')}.")
+        if name.startswith("hand_"):
+            arguments.extend(["--hand", ",".join(parts)])
+        else:
+            arguments.extend(["--" + name.replace("_", "-"), *parts])
+    return arguments
+
+
 def generate_assumptions(content):
     if not CHECKER_V1.is_file():
         raise ModelError(f"Model checker not found: {CHECKER_V1}")
@@ -249,9 +282,12 @@ def run_bisimulation(contents):
 
 
 def run_checker(content, verify, formula=None, *, on_the_fly=False, epsilon=False, counterexample=False,
-                natural_strategy=False, checker="v2", algorithm="fixpoint", reduce=False, reduction_vars=()):
+                natural_strategy=False, checker="v2", algorithm="fixpoint", reduce=False, reduction_vars=(),
+                synchronous=None, synchronous_args=()):
     if checker not in {"v1", "v2"}:
         raise ModelError("Unknown model checker.")
+    if synchronous and (checker != "v1" or synchronous not in SYNCHRONOUS_FORMULAS or content or formula is not None or reduce or reduction_vars):
+        raise ModelError("Synchronous models require STV v1 and do not support specifications, formula overrides or reduction.")
     if checker == "v2" and requires_v1(content.decode("utf-8")):
         raise ModelError("Specifications with SEMANTICS or Group headers require STV v1.")
     if checker == "v1" and (on_the_fly or epsilon or counterexample or natural_strategy):
@@ -277,9 +313,12 @@ def run_checker(content, verify, formula=None, *, on_the_fly=False, epsilon=Fals
             content = replace_formula(content.decode("utf-8"), formula).encode("utf-8")
         if checker == "v2":
             content = content.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-        (workdir / "model.txt").write_bytes(content)
+        if not synchronous:
+            (workdir / "model.txt").write_bytes(content)
         if checker == "v1":
-            command = [sys.executable, str(executable.resolve()), "model.txt", "--dot-dir", "."]
+            command = [sys.executable, str(executable.resolve())]
+            command.extend(["--synchronous", synchronous, *synchronous_args] if synchronous else ["model.txt"])
+            command.extend(["--dot-dir", "."])
             if verify:
                 command.extend(["--verify", "--algorithm", algorithm])
             if reduce:
@@ -369,10 +408,11 @@ def run_checker(content, verify, formula=None, *, on_the_fly=False, epsilon=Fals
                 "checker_seconds": checker_seconds,
             }
 
-        global_path = workdir / "model-GlobalModel.dot"
+        global_path = workdir / f"{synchronous or 'model'}-GlobalModel.dot"
         local_paths = sorted(workdir.glob("model-LocalModel_*.dot"))
-        if not global_path.is_file() or not local_paths:
-            raise ModelError(f"The checker did not produce the expected global and local models.\n{log.strip()}")
+        if not global_path.is_file() or (not synchronous and not local_paths):
+            expected = "global model" if synchronous else "global and local models"
+            raise ModelError(f"The checker did not produce the expected {expected}.\n{log.strip()}")
         def read_graph(path, name, kind):
             if checker == "v1":
                 return parse_graph(path, name, kind, checker="v1")
@@ -461,13 +501,22 @@ def bisimulation():
 def models():
     upload = request.files.get("file")
     action = request.form.get("action")
-    if not upload or not upload.filename:
+    synchronous = request.form.get("synchronous", "")
+    if not synchronous and (not upload or not upload.filename):
         return jsonify(error="Choose a model specification file."), 400
     if action not in {"generate", "verify"}:
         return jsonify(error="Choose a valid action."), 400
     checker = request.form.get("checker", "v2")
     if checker not in {"v1", "v2"}:
         return jsonify(error="Choose a valid model checker."), 400
+    synchronous_args = ()
+    if synchronous:
+        if checker != "v1" or (upload and upload.filename) or request.form.get("formula") is not None:
+            return jsonify(error="Synchronous models require STV v1 and cannot use a specification or formula override."), 400
+        try:
+            synchronous_args = synchronous_arguments(synchronous, request.form)
+        except ModelError as exc:
+            return jsonify(error=str(exc)), 400
     options = {}
     for name in ("on_the_fly", "epsilon", "counterexample", "natural_strategy"):
         value = request.form.get(name, "0")
@@ -487,26 +536,33 @@ def models():
         return jsonify(error="The selected options are not supported by STV v1."), 400
     if checker == "v2" and (reduce == "1" or reduction_vars or algorithm != "fixpoint"):
         return jsonify(error="The selected options are only supported by STV v1."), 400
+    if synchronous and (reduce == "1" or reduction_vars):
+        return jsonify(error="Synchronous models do not support partial-order reduction."), 400
     if action != "verify" and (options["on_the_fly"] or options["counterexample"] or options["natural_strategy"]):
         return jsonify(error="On-the-fly verification, counterexamples and natural strategies require verification."), 400
     if options["on_the_fly"] and options["natural_strategy"]:
         return jsonify(error="Natural strategies require generating the global model; disable on-the-fly verification."), 400
-    content = upload.stream.read(MAX_INPUT_SIZE + 1)
-    if not content or len(content) > MAX_INPUT_SIZE:
-        return jsonify(error="The file must be non-empty and no larger than 2 MB."), 400
-    try:
-        specification = content.decode("utf-8")
-    except UnicodeDecodeError:
-        return jsonify(error="The model specification must be UTF-8 text."), 400
-    formula = request.form.get("formula") if action == "verify" or checker == "v1" else None
+    content = b""
+    specification = ""
+    if not synchronous:
+        content = upload.stream.read(MAX_INPUT_SIZE + 1)
+        if not content or len(content) > MAX_INPUT_SIZE:
+            return jsonify(error="The file must be non-empty and no larger than 2 MB."), 400
+        try:
+            specification = content.decode("utf-8")
+        except UnicodeDecodeError:
+            return jsonify(error="The model specification must be UTF-8 text."), 400
+    formula = request.form.get("formula") if not synchronous and (action == "verify" or checker == "v1") else None
     if formula is not None and (not formula.strip() or "\0" in formula or len(formula.encode("utf-8")) > MAX_FORMULA_SIZE):
         return jsonify(error="The formula must be non-empty, contain no null bytes, and be no larger than 32 KB."), 400
     try:
         if checker == "v1":
             options.update(checker=checker, algorithm=algorithm, reduce=reduce == "1", reduction_vars=reduction_vars)
+        if synchronous:
+            options.update(synchronous=synchronous, synchronous_args=synchronous_args)
         result = run_checker(content, action == "verify", formula, **options)
         if action == "generate":
-            result["formula"] = formula if formula is not None else extract_formula(specification)
+            result["formula"] = SYNCHRONOUS_FORMULAS[synchronous] if synchronous else formula if formula is not None else extract_formula(specification)
         return jsonify(result)
     except ModelError as exc:
         app.logger.warning("Model checker request failed: %s", exc)

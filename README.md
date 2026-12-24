@@ -58,6 +58,21 @@ in the list. Reduction is experimental and does not guarantee equivalence.
 When reduction is enabled, generation uses the formula currently in the formula
 editor. See [the v1 README](model_checkers/stv_v1/README.md) for details.
 
+### Built-in synchronous models (STV v1)
+
+Select STV v1 and choose Tian Ji, Castles, or Bridge under **Model source**.
+No specification is needed. Supply the model parameters, then generate or
+verify with either v1 algorithm. Only the global model is generated; there are
+no local-model graphs. Changing a parameter clears the previous result.
+
+Verification uses a fixed winning condition: `<<TianJi>> F win` for Tian Ji,
+`<<c0>> F defeated_2` for Castles, and `<<N>> F win` for Bridge. Formula
+editing and partial-order reduction are unavailable for these models.
+For Bridge, provide four distinct hands in North, East, South, West order.
+The checker generates possible East/West allocations and verifies from state 0,
+the supplied deal. Card encoding and parameter details are in
+[the v1 README](model_checkers/stv_v1/README.md).
+
 ### Assume-guarantee reasoning (STV v1)
 
 Load or write a named-local-action assumption specification with `Group name:`

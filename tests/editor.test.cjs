@@ -84,7 +84,7 @@ function createApp(requestAnimationFrame = callback => callback()) {
         return { ok: true, async json() { return assumptionsData; } };
       }
       const request = {
-        specification: await options.body.get("file").text(),
+        specification: options.body.get("file") ? await options.body.get("file").text() : null,
         action: options.body.get("action"),
         formula: options.body.get("formula"),
         epsilon: options.body.get("epsilon"),
@@ -97,6 +97,12 @@ function createApp(requestAnimationFrame = callback => callback()) {
         request.algorithm = options.body.get("algorithm");
         request.reduce = options.body.get("reduce");
         request.reductionVars = options.body.get("reduction_vars");
+        if (options.body.get("synchronous")) {
+          request.synchronous = options.body.get("synchronous");
+          request.parameters = Object.fromEntries([...options.body.entries()].filter(([name]) =>
+            ["horses", "castle_sizes", "castle_life", "cards_available", "end_cards",
+              "hand_north", "hand_east", "hand_south", "hand_west"].includes(name)));
+        }
       }
       requests.push(request);
       return {
@@ -113,6 +119,56 @@ function createApp(requestAnimationFrame = callback => callback()) {
   vm.runInNewContext(source, context);
   return { element, requests, editor, layouts, graph, responseGraphs, responseData, assumptionsData, downloads, context };
 }
+
+test("synchronous models submit parameters without a specification or formula and invalidate stale results", async () => {
+  const app = createApp();
+  app.editor.type("FORMULA: <<A>><>x==1\nAgent A:\ninit q0");
+  await app.element("#done-editing").emit("click");
+  app.element("#checker-select").value = "v1";
+  await app.element("#checker-select").emit("change");
+  for (const [model, fields, formula] of [
+    ["tianji", { horses: "2" }, "<<TianJi>> F win"],
+    ["castles", { castle_sizes: "1 1 1", castle_life: "1 1 1" }, "<<c0>> F defeated_2"],
+    ["bridge", { cards_available: "1", end_cards: "1", hand_north: "144", hand_east: "143", hand_south: "142", hand_west: "141" }, "<<N>> F win"],
+  ]) {
+    app.element("#synchronous-model").value = model;
+    await app.element("#synchronous-model").emit("change");
+    for (const [key, value] of Object.entries(fields)) app.element(`#${key.replaceAll("_", "-")}`).value = value;
+    assert.equal(app.element("#formula").value, formula);
+    assert.equal(app.element("#formula").disabled, true);
+    assert.equal(app.element("#model-file").disabled, true);
+    await app.element("#generate").emit("click");
+    await app.element("#verify").emit("click");
+    for (const request of app.requests.slice(-2)) {
+      assert.equal(request.synchronous, model);
+      assert.equal(request.specification, null);
+      assert.equal(request.formula, null);
+      assert.deepEqual(request.parameters, fields);
+    }
+    await app.element(`#${Object.keys(fields)[0].replaceAll("_", "-")}`).emit("input");
+    assert.equal(app.element("#graph-select").disabled, true);
+    assert.equal(app.element("#result").hidden, true);
+  }
+  app.element("#synchronous-model").value = "";
+  await app.element("#synchronous-model").emit("change");
+  assert.equal(app.element("#formula").value, "<<A>><>x==1");
+  assert.equal(app.element("#model-file").disabled, false);
+});
+
+test("synchronous generation and verification work with an empty editor", async () => {
+  const app = createApp();
+  app.element("#checker-select").value = "v1";
+  await app.element("#checker-select").emit("change");
+  app.element("#synchronous-model").value = "tianji";
+  app.element("#horses").value = "1";
+  await app.element("#synchronous-model").emit("change");
+  assert.equal(app.element("#generate").disabled, false);
+  assert.equal(app.element("#verify").disabled, false);
+  await app.element("#generate").emit("click");
+  await app.element("#verify").emit("click");
+  assert.equal(app.requests.length, 2);
+  assert.equal(app.requests[0].specification, null);
+});
 
 test("assumption outputs can be downloaded or loaded and remain restricted to v1", async () => {
   const app = createApp();
