@@ -48,6 +48,12 @@ function createApp(requestAnimationFrame = callback => callback()) {
     }); },
     on(event, selector, handler) { this.listeners[`${event}:${selector}`] = handler; },
     destroy() {},
+    nodes() {
+      const nodes = this.currentNodes;
+      nodes.positions = callback => nodes.forEach(node => node.position(callback(node)));
+      return nodes;
+    },
+    fit() { this.fitCount = (this.fitCount || 0) + 1; },
     edges() { return { data() {} }; },
     collection() { return { ids: [], merge(nodes) { this.ids.push(...nodes); } }; },
     elements() {
@@ -59,7 +65,13 @@ function createApp(requestAnimationFrame = callback => callback()) {
     layout(options) {
       layouts.push({ options, busy: element("#layout-select").disabled });
       if (this.failLayout) throw new Error("layout failed");
-      return { run() { if (graph.layoutDelay) setTimeout(options.stop, graph.layoutDelay); else options.stop(); } };
+      return { run() {
+        if (graph.nextLayoutPositions) {
+          graph.nodes().forEach((node, index) => node.position(graph.nextLayoutPositions[index]));
+          graph.nextLayoutPositions = null;
+        }
+        if (graph.layoutDelay) setTimeout(options.stop, graph.layoutDelay); else options.stop();
+      } };
     },
   };
   const editor = {
@@ -82,7 +94,17 @@ function createApp(requestAnimationFrame = callback => callback()) {
     requestAnimationFrame,
     C2S: function () { this.fillRect = () => {}; this.translate = () => {}; this.getSerializedSvg = () => "<svg></svg>"; },
     CodeMirror: { fromTextArea() { return editor; } },
-    cytoscape(options) { graph.styles = options.style; return graph; },
+    cytoscape(options) {
+      graph.styles = options.style;
+      graph.currentNodes = options.elements.filter(item => !item.data.source).map((item, index) => {
+        let position = { x: index * 10, y: index * 20 };
+        return { id: () => item.data.id, position(value) {
+          if (value) position = { ...value };
+          return position;
+        } };
+      });
+      return graph;
+    },
     async fetch(url, options) {
       if (url === "/api/assumptions") {
         requests.push({ url, specification: await options.body.get("file").text(), checker: options.body.get("checker") });
@@ -122,6 +144,7 @@ function createApp(requestAnimationFrame = callback => callback()) {
   element("#export-format").value = "png";
   element("#export-format").disabled = true;
   element("#export-graph").disabled = true;
+  element("#reset-positions").disabled = true;
   element("#checker-select").value = "v2";
   element("#algorithm").value = "fixpoint";
   vm.runInNewContext(source, context);
@@ -534,6 +557,67 @@ test("selected layout is applied, reapplied and preserved across model switches"
   assert.match(app.element("#error").textContent, /Could not arrange model: layout failed/);
   assert.equal(app.element("#layout-select").disabled, false);
   assert.equal(app.element("#loading").hidden, true);
+});
+
+test("reset positions restores the last layout without rerunning it", async () => {
+  const app = createApp();
+  assert.equal(app.element("#reset-positions").disabled, true);
+  app.editor.type("Agent A:\ninit q0");
+  await app.element("#generate").emit("click");
+  assert.equal(app.element("#reset-positions").disabled, false);
+  const nodes = app.graph.nodes();
+  nodes[0].position({ x: 99, y: 77 });
+  await app.element("#reset-positions").emit("click");
+  assert.deepEqual(nodes[0].position(), { x: 0, y: 0 });
+  assert.equal(app.layouts.length, 1);
+  assert.equal(app.graph.fitCount, 1);
+
+  app.graph.nextLayoutPositions = [{ x: 42, y: 24 }, { x: 30, y: 40 }, { x: 50, y: 60 }];
+  app.element("#layout-select").value = "cose";
+  await app.element("#layout-select").emit("change");
+  nodes[0].position({ x: -1, y: -2 });
+  await app.element("#reset-positions").emit("click");
+  assert.deepEqual(nodes[0].position(), { x: 42, y: 24 });
+  assert.equal(app.layouts.length, 2);
+
+  app.element("#graph-select").value = "local";
+  await app.element("#graph-select").emit("change");
+  const localNodes = app.graph.nodes();
+  localNodes[0].position({ x: 100, y: 200 });
+  await app.element("#reset-positions").emit("click");
+  assert.deepEqual(localNodes[0].position(), { x: 0, y: 0 });
+  app.editor.type("Changed specification");
+  assert.equal(app.element("#reset-positions").disabled, true);
+});
+
+test("reset positions restores real Cytoscape nodes and readjusts self-loops", async t => {
+  const app = createApp();
+  const cytoscape = require("cytoscape");
+  let instance;
+  app.context.cytoscape = options => {
+    instance = cytoscape({ ...options, container: undefined, headless: true, styleEnabled: true });
+    return instance;
+  };
+  t.after(() => { if (instance) instance.destroy(); });
+  app.responseGraphs[0].nodes = ["a", "b"].map(id => ({ data: { id, label: id, details: id } }));
+  app.responseGraphs[0].edges = [
+    { data: { id: "edge", source: "a", target: "b", label: "edge", kind: "normal" } },
+  ];
+  app.editor.type("Agent A:\ninit q0");
+  await app.element("#generate").emit("click");
+  assert.equal(app.element("#error").textContent, "");
+  const b = instance.getElementById("b");
+  const initial = { ...b.position() };
+  // Cytoscape runs outside the VM and requires position objects from its own realm.
+  app.context.hostPosition = position => ({ ...position });
+  vm.runInNewContext("layoutPositions = new Map([...layoutPositions].map(([id, position]) => [id, hostPosition(position)]))", app.context);
+  app.context.adjustCount = 0;
+  vm.runInNewContext("adjustLoops = () => { adjustCount++; }", app.context);
+  b.position({ x: initial.x + 123, y: initial.y - 456 });
+  await app.element("#reset-positions").emit("click");
+  assert.equal(app.element("#error").textContent, "");
+  assert.deepEqual(b.position(), initial);
+  assert.equal(app.context.adjustCount, 1);
 });
 
 test("exports selected graph images and reconstructed DOT, and disables export on reset", async () => {

@@ -4,6 +4,7 @@ const verifyButton = document.querySelector("#verify");
 const select = document.querySelector("#graph-select");
 const layoutSelect = document.querySelector("#layout-select");
 const layoutButton = document.querySelector("#layout");
+const resetPositionsButton = document.querySelector("#reset-positions");
 const fitButton = document.querySelector("#fit");
 const exportFormat = document.querySelector("#export-format");
 const exportButton = document.querySelector("#export-graph");
@@ -62,6 +63,7 @@ let generated = false;
 let cy = null;
 let adjustLoops = null;
 let groupedGraph = null;
+let layoutPositions = null;
 let naturalStrategyText = "";
 let counterexampleText = "";
 let previousFormulaVariables = [];
@@ -100,6 +102,7 @@ function setBusy(busy) {
   select.disabled = busy || !graphs.length;
   layoutSelect.disabled = busy || !cy || !!groupedGraph;
   layoutButton.disabled = busy || !cy || !!groupedGraph;
+  resetPositionsButton.disabled = busy || !cy || !layoutPositions || !!groupedGraph;
   fitButton.disabled = busy || !cy;
   exportFormat.disabled = busy || !cy;
   exportButton.disabled = busy || !cy;
@@ -136,6 +139,7 @@ function reset(keepFormula = false) {
   cy = null;
   adjustLoops = null;
   groupedGraph = null;
+  layoutPositions = null;
   select.replaceChildren(new Option("No model generated", ""));
   document.querySelector("#empty").hidden = false;
   document.querySelector("#canvas-hint").hidden = true;
@@ -370,9 +374,15 @@ function runLayout(animate = false) {
     const instance = cy;
     instance.layout({ ...options, stop: () => {
       try {
-        if (instance === cy && adjustLoops) {
-          adjustLoops();
-          instance.fit(undefined, 55);
+        if (instance === cy) {
+          if (adjustLoops) {
+            adjustLoops();
+            instance.fit(undefined, 55);
+          }
+          layoutPositions = new Map(instance.nodes().map(node => {
+            const { x, y } = node.position();
+            return [node.id(), { x, y }];
+          }));
         }
         resolve();
       } catch (error) {
@@ -539,6 +549,7 @@ function exportGraph() {
 async function displayGraph(animate = false) {
   const graph = graphs.find(item => item.id === select.value);
   if (!graph) return;
+  layoutPositions = null;
   if (cy) {
     cy.destroy();
     cy = null;
@@ -936,6 +947,12 @@ async function showLoading(title, errorPrefix, action) {
 select.addEventListener("change", () => showLoading("Loading model", "Could not load model", () => displayGraph(true)));
 layoutSelect.addEventListener("change", () => showLoading("Arranging model", "Could not arrange model", () => runLayout(true)));
 layoutButton.addEventListener("click", () => showLoading("Arranging model", "Could not arrange model", () => runLayout(true)));
+resetPositionsButton.addEventListener("click", () => showLoading("Restoring model", "Could not restore positions", () => {
+  if (!cy || !layoutPositions || groupedGraph) throw new Error("No saved layout is available.");
+  cy.nodes().positions(node => layoutPositions.get(node.id()));
+  if (adjustLoops) adjustLoops();
+  cy.fit(undefined, 55);
+}));
 fitButton.addEventListener("click", () => cy && cy.fit(undefined, 55));
 exportButton.addEventListener("click", () => {
   showError("");
