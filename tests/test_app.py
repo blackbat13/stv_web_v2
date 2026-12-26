@@ -1,4 +1,6 @@
+import html
 import io
+import re
 import subprocess
 import sys
 import tempfile
@@ -55,6 +57,17 @@ class RequestTests(unittest.TestCase):
         self.assertIn(self.upload(b"x" * (MAX_INPUT_SIZE + 1)).status_code, (400, 413))
         for formula in ("", "  ", "x\0y", "x" * (MAX_FORMULA_SIZE + 1)):
             self.assertEqual(self.upload(b"model", "verify", formula).status_code, 400)
+
+    def test_specification_guide_is_linked_and_served(self):
+        page = self.client.get("/").get_data(as_text=True)
+        self.assertEqual(page.count('href="/static/specification-guide.html"'), 2)
+        response = self.client.get("/static/specification-guide.html")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Model specification format", response.get_data(as_text=True))
+        response.close()
+        response = self.client.get("/static/specification-guide.css")
+        self.assertEqual(response.status_code, 200)
+        response.close()
 
     def test_examples_are_discovered_on_reload_and_only_listed_files_can_be_loaded(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -444,6 +457,11 @@ class CheckerIntegrationTests(unittest.TestCase):
         voter = verified["graphs"][2]
         self.assertEqual(sum(edge["data"]["source"] == "1" and edge["data"]["target"] == "3" for edge in voter["edges"]), 2)
 
+    def test_specification_guide_example(self):
+        guide = (ROOT / "static" / "specification-guide.html").read_text(encoding="utf-8")
+        example = html.unescape(re.search(r'<code id="guide-example">(.*?)</code>', guide, re.S).group(1))
+        self.assertIs(run_checker(example.encode(), True, checker="v2")["result"], True)
+
     def test_verify_false_and_invalid_model(self):
         false_sample = self.sample[:self.sample.index(b"FORMULA:")] + b"FORMULA: <<Coercer1>><>((Voter1_vote == 99))\n"
         verified = run_checker(false_sample, True)
@@ -550,6 +568,11 @@ class CheckerIntegrationTests(unittest.TestCase):
 
 @unittest.skipUnless(CHECKER_V1.is_file(), "Requires the STV v1 Python archive")
 class V1IntegrationTests(unittest.TestCase):
+    def test_specification_guide_example(self):
+        guide = (ROOT / "static" / "specification-guide.html").read_text(encoding="utf-8")
+        example = html.unescape(re.search(r'<code id="guide-example">(.*?)</code>', guide, re.S).group(1))
+        self.assertIs(run_checker(example.encode(), True, checker="v1")["result"], True)
+
     def test_synchronous_models_generate_and_verify_without_specifications(self):
         cases = {
             "tianji": {"horses": "1"},

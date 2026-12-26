@@ -57,6 +57,8 @@ A sample specification is in `model_checkers/stv_v2/sample_input/`.
 The example selector lists `.stv` and `.txt` files recursively from `examples/`.
 Add or remove files there and reload the page to update the list. Selecting an
 example replaces the editor contents; edits do not change the original file.
+Open **Model specification format guide** in the sidebar or editor for syntax,
+examples, and checker-specific restrictions.
 
 Choose the checker in the sidebar. Switching checkers clears the displayed
 models and results. STV v1 runs with the same Python interpreter as the app;
@@ -97,12 +99,13 @@ output to download it or load it into the editor for generation and verification
 Loading replaces the current editor contents; download outputs before reloading
 the page. Generating specifications does not verify them.
 
-The global specification preserves the input `SEMANTICS` (default
-`asynchronous`), while group specifications use `synchronous` semantics and
-abstract agents outside the group. These specifications must run with STV v1;
-the interface selects v1 for specifications with `SEMANTICS` or `Group` headers
-and rejects them for v2. Synchronous semantics cannot be combined with partial-order
-reduction. Verification retains the v1 single-agent coalition and algorithm
+Each agent must declare `INTERFACE: [...]`, even if empty; interface variables
+must be local to another agent and cannot be updated by the agent listing them.
+Generated global and group specifications use `asynchronous-variables` semantics;
+group specifications abstract agents outside the group. These specifications must
+run with STV v1; the interface selects v1 for specifications with `SEMANTICS` or
+`Group` headers and rejects them for v2. Variable semantics cannot be combined
+with partial-order reduction. Verification retains the v1 single-agent coalition and algorithm
 limitations described above. Generated specifications are limited to 2 MB each
 and 16 MB in total.
 

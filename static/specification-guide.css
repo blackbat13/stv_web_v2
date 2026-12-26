@@ -1,0 +1,10 @@
+.guide-header{background:#fff;border-bottom:1px solid #e8ecf3;padding:24px max(24px,calc((100% - 960px)/2));display:flex;align-items:center;justify-content:space-between;gap:20px}
+.guide-header h1{margin-top:7px}.guide-header a,.guide-page a{color:#315cce}
+.guide-page{max-width:960px;margin:0 auto;padding:30px 24px 60px;font-size:14px;line-height:1.7;color:#344a6a}
+.guide-page nav,.guide-page section{margin-top:28px}.guide-page nav{padding:18px 22px;background:#fff;border:1px solid #e5eaf2;border-radius:9px}
+.guide-page nav ul{columns:2;margin-bottom:0}.guide-page h2{font-size:20px;letter-spacing:-.03em;color:#1b2b44}
+.guide-page p,.guide-page ul,.guide-page pre{margin:12px 0}.guide-page li{margin:6px 0}
+.guide-page code{font-family:Consolas,monospace;font-size:.95em;overflow-wrap:anywhere}
+.guide-page pre{overflow:auto;padding:16px;border:1px solid #dce5f2;border-radius:7px;background:#fff;line-height:1.5}
+.guide-page pre code{overflow-wrap:normal}
+@media(max-width:600px){.guide-header{align-items:flex-start;flex-direction:column}.guide-page nav ul{columns:1}.guide-page{padding:24px 16px 48px}}

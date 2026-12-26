@@ -19,6 +19,7 @@ button:disabled,select:disabled{cursor:not-allowed;opacity:.5}
 #formula{display:block;width:100%;min-height:84px;resize:vertical;border:1px solid #dce5f2;border-radius:7px;padding:10px;font:11px/1.6 monospace;color:#344a6a;background:#fff;overflow-wrap:anywhere}#formula:focus{outline:2px solid #9db5ec;outline-offset:1px}#formula:disabled{background:#f7f9fc;color:#9aa7b9}.formula-help{font-size:10px;color:#8d9bb0;line-height:1.5;margin:6px 0 12px}
 .loading{pointer-events:auto}
 .editor-button{margin-top:10px}.editor-button:disabled{opacity:.5}
+.guide-link{display:block;margin-top:12px;color:#315cce;font-size:11px;font-weight:700}
 #editor-dialog{width:min(1200px,96vw);height:min(850px,90vh);max-width:none;max-height:none;border:1px solid #dce5f2;border-radius:12px;padding:24px;background:#fff;box-shadow:0 20px 70px #1b2b4433;color:#1b2b44}
 #editor-dialog::backdrop{background:#15243b99}
 #editor-dialog[open]{display:flex;flex-direction:column;gap:16px}

@@ -39,6 +39,7 @@
         <small>TXT OR STV FILE · UP TO 2 MB</small>
       </label>
       <button id="open-editor" class="button secondary editor-button" type="button">✎ &nbsp; Edit specification</button>
+      <a class="guide-link" href="{{ url_for('static', filename='specification-guide.html') }}" target="_blank" rel="noopener">Model specification format guide ↗</a>
       <p id="model-source" class="formula-help" role="status">Choose an example, load a file, or write a specification in the editor.</p>
       </div>
       <label class="field-label" for="checker-select">MODEL CHECKER <span>AVAILABLE</span></label>
@@ -78,14 +79,14 @@
         <div id="v1-specification-options">
         <div class="assumptions">
           <label class="field-label">ASSUME-GUARANTEE REASONING</label>
-          <p class="formula-help">Generate a global specification and one synchronous specification for each group with a formula. This does not verify them.</p>
+          <p class="formula-help">Generate a global specification and one specification for each group with a formula. This does not verify them.</p>
           <button id="generate-assumptions" class="button secondary" type="button" disabled>Generate group specifications</button>
           <div id="assumption-results" hidden>
             <label class="field-label" for="assumption-select">LAST GENERATED SPECIFICATIONS</label>
             <select id="assumption-select" class="checker-select"></select>
             <button id="load-assumption" class="button secondary assumption-action" type="button">Load for generation / verification</button>
             <button id="download-assumption" class="button secondary assumption-action" type="button">Download specification</button>
-            <p class="formula-help">Loading replaces the current editor contents. Generated specifications require STV v1; synchronous specifications cannot use reduction.</p>
+            <p class="formula-help">Loading replaces the current editor contents. Generated specifications require STV v1 and cannot use reduction.</p>
           </div>
         </div>
         <label class="option"><input id="reduce" type="checkbox"><span>Generate a reduced model (partial-order reduction)</span></label>
@@ -180,7 +181,7 @@
   </main>
   <dialog id="editor-dialog" aria-labelledby="editor-title" aria-describedby="editor-help">
     <div class="editor-header">
-      <div><div class="eyebrow">SPECIFICATION EDITOR</div><h2 id="editor-title">Edit model specification</h2><p id="editor-help">Write or paste a specification, or edit the loaded file. Changes last until the page is reloaded and never modify the original file.</p></div>
+      <div><div class="eyebrow">SPECIFICATION EDITOR</div><h2 id="editor-title">Edit model specification</h2><p id="editor-help">Write or paste a specification, or edit the loaded file. Changes last until the page is reloaded and never modify the original file. <a href="{{ url_for('static', filename='specification-guide.html') }}" target="_blank" rel="noopener">Open the format guide ↗</a></p></div>
       <button id="close-editor" class="tool-button editor-close" type="button" aria-label="Close editor">×</button>
     </div>
     <label class="sr-only" for="specification">Model specification</label>

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Model specification format | STV</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="specification-guide.css">
+</head>
+<body>
+  <header class="guide-header">
+    <div><span class="eyebrow">STV MODEL WORKBENCH</span><h1>Model specification format</h1></div>
+    <a href="../">Open workbench</a>
+  </header>
+  <main class="guide-page">
+    <p>Describe a system as agents with local states and transitions, then provide a formula to verify. This guide covers the named-action specification format used by the workbench, not the parameter forms for built-in synchronous models.</p>
+    <nav aria-label="Guide contents">
+      <strong>On this page</strong>
+      <ul>
+        <li><a href="#example">A complete example</a></li>
+        <li><a href="#structure">File structure and names</a></li>
+        <li><a href="#variables">Variables and initial state</a></li>
+        <li><a href="#transitions">Transitions and shared actions</a></li>
+        <li><a href="#formulas">Verification formulas</a></li>
+        <li><a href="#probability">Probabilistic models (v2)</a></li>
+        <li><a href="#v1">STV v1 semantics and groups</a></li>
+        <li><a href="#troubleshooting">Using the workbench</a></li>
+      </ul>
+    </nav>
+
+    <section id="example">
+      <h2>A complete example</h2>
+      <p>This small train-and-controller model works with either checker. The train enters only when the controller is green; their shared actions move both agents together. The formula asks whether the train can eventually enter.</p>
+      <pre><code id="guide-example"># One train and a controller
+Agent Train:
+LOCAL: [Train_in]
+PERSISTENT: [Train_in]
+INITIAL: [Train_in:=0]
+init start
+shared[2] enter: start -&gt; inside [Train_in:=1]
+shared[2] leave: inside -&gt; done [Train_in:=0]
+wait: done -&gt; done
+
+Agent Controller:
+LOCAL: []
+init green
+shared[2] enter: green -&gt; red
+shared[2] leave: red -&gt; green
+
+FORMULA: &lt;&lt;Train&gt;&gt;&lt;&gt;(Train_in==1)</code></pre>
+      <p>Copy it into the specification editor or start from an example in the workbench. The train gate examples include more trains and illustrate how each shares a different action with the controller.</p>
+    </section>
+
+    <section id="structure">
+      <h2>File structure and names</h2>
+      <ul>
+        <li>Write one or more <code>Agent Name:</code> blocks, each with an <code>init state</code> and transitions. State names are introduced by their use; there is no separate state declaration.</li>
+        <li>Write a <code>FORMULA:</code> followed by a property. A formula is required for verification and for v1 model generation; including one is recommended for both checkers.</li>
+        <li>Use names beginning with a letter, followed by letters, digits, or underscores. Names and keywords are case-sensitive. Use distinct agent names and descriptive variable and action names.</li>
+        <li><code>#</code> starts a comment extending to the end of the line. Blank lines and indentation can make blocks easier to read. The input is UTF-8 text, up to 2 MB; <code>.stv</code> and <code>.txt</code> files are accepted.</li>
+      </ul>
+    </section>
+
+    <section id="variables">
+      <h2>Variables and initial state</h2>
+      <pre><code>Agent Train:
+LOCAL: [Train_in, count]
+PERSISTENT: [Train_in, count]
+INITIAL: [Train_in:=0, count:=0]
+init start</code></pre>
+      <ul>
+        <li><code>LOCAL</code> lists variables local to the agent; use <code>LOCAL: []</code> for an empty list.</li>
+        <li><code>PERSISTENT</code> lists variables whose values persist in the global state. List the variables that need to retain their values explicitly. In v1, if no agent has a <code>PERSISTENT</code> declaration, all variables are persistent; once one is declared, only listed variables persist.</li>
+        <li><code>INITIAL</code> supplies comma-separated starting assignments. Set initial values explicitly rather than relying on defaults. Assign each initial variable only once across agents for v1.</li>
+        <li><code>init start</code> chooses this agent's initial control state. Each agent has its own control state; the global state combines the agents' states and variable values.</li>
+      </ul>
+    </section>
+
+    <section id="transitions">
+      <h2>Transitions and shared actions</h2>
+      <pre><code>action[local_action]: source [guard] -&gt; target [updates]</code></pre>
+      <p>The square-bracketed local action, guard, and updates are optional. The local action name is written literally in brackets, as are guards and updates; the notation above does not mean that all brackets can be omitted from their contents.</p>
+      <pre><code>move: start -&gt; inside [Train_in:=1]
+return: done [Train_in==0] -&gt; start
+increment: start [count&lt;3] -&gt; start [count:=count+1]
+shared[2] enter[go]: start -&gt; inside [Train_in:=1]</code></pre>
+      <ul>
+        <li>The guard between source and arrow must be true for the transition to be enabled. Combine comparisons using <code>&amp;&amp;</code>, <code>||</code>, <code>!</code> and parentheses; comparisons include <code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, and <code>&gt;=</code>.</li>
+        <li>Updates after the target assign values with <code>:=</code>; separate several with commas, for example <code>[x:=1, y:=0]</code>. Arithmetic such as <code>x:=x+1</code> can make a model unbounded: add guards to keep its state space finite.</li>
+        <li>V2 arithmetic expressions also support <code>/</code>, <code>%</code>, and parentheses. Use integer expressions for variable updates and guard operands.</li>
+        <li>A transition without <code>shared[n]</code> is private to its agent. For <code>shared[2] enter</code>, exactly two agents declare the global action <code>enter</code>; the transition occurs when the matching participants can take it together. Use the same participant count on every declaration.</li>
+        <li>In <code>enter[go]</code>, <code>enter</code> is the global synchronization name and <code>go</code> is this agent's local strategy action. Without <code>[go]</code>, the local name is <code>enter</code>. Different global actions may share a local action name to represent indistinguishable choices. For v1, use the same local name for a given shared action in all states of the same agent.</li>
+        <li>For v1, assignment updates support integer constants, variable copies, and self-relative integer increments or decrements such as <code>x:=x+1</code>; arbitrary arithmetic updates are not supported. Guards support integer arithmetic with <code>+</code>, <code>-</code>, and <code>*</code>.</li>
+        <li>For v1, alternatives for the same shared action and source state must not have overlapping enabled guards in any reachable state. A state with no enabled transition is a deadlock; use appropriate idle transitions if the model should continue.</li>
+      </ul>
+    </section>
+
+    <section id="formulas">
+      <h2>Verification formulas</h2>
+      <pre><code>FORMULA: &lt;&lt;Train&gt;&gt;&lt;&gt;(Train_in==1)
+FORMULA: &lt;&lt;Train&gt;&gt;[](Train_in==0 || Train_in==1)</code></pre>
+      <p><code>&lt;&lt;Train&gt;&gt;</code> names a coalition of agents. <code>&lt;&gt;</code> means eventually reach a state satisfying the condition; <code>[]</code> means maintain the condition globally. These are alternative formulas: use one <code>FORMULA:</code> in an ordinary specification, not both. Parentheses, <code>&amp;&amp;</code>, <code>||</code>, and <code>!</code> combine conditions.</p>
+      <p>The workbench extracts the expression into the formula editor. Edit the expression there without the <code>FORMULA:</code> prefix; it does not change the specification text. Generation and verification use the current editor contents as described in the workbench.</p>
+      <p>For v1, both algorithms support single-agent coalitions; Domino DFS supports reachability only. V1 formulas support Boolean combinations of <code>==</code>, <code>!=</code>, and <code>&gt;</code> comparisons, rather than all guard comparisons. V1 also accepts <code>F</code> and <code>G</code> in place of <code>&lt;&gt;</code> and <code>[]</code>. Prefer the symbolic forms when switching between checkers.</p>
+    </section>
+
+    <section id="probability">
+      <h2>Probabilistic models (STV v2)</h2>
+      <p>V2 specifications can describe probabilistic branches. The following is a transition fragment, not a complete agent:</p>
+      <pre><code>attempt: start -&gt; 0.9 : success [result:=1]
+                  &amp;REST : failure [result:=0]</code></pre>
+      <p>The first outcome has probability 0.9; <code>&amp;REST</code> represents the remaining probability. A probabilistic property can use a threshold, for example <code>FORMULA: &lt;&lt;Train&gt;&gt;&lt;&gt;&amp;P[&gt;=0.9](result==1)</code>. See the stochastic voting examples for complete models. Probabilistic transitions and properties are not supported by v1.</p>
+      <p>V2 also recognizes epistemic expressions such as <code>&amp;K_A(condition)</code> and <code>&amp;H_A[&lt;=1](condition)</code>; these are not supported by v1. Consult the v2 checker documentation for advanced semantics and limitations.</p>
+    </section>
+
+    <section id="v1">
+      <h2>STV v1 semantics and group specifications</h2>
+      <p>Ordinary v1 models default to <code>asynchronous-actions</code> semantics. To synchronize over variables instead, start with <code>SEMANTICS: asynchronous-variables</code>. In this mode every agent must provide an <code>INTERFACE: [...]</code> list, even if empty. An interface variable must be <code>LOCAL</code> to another agent and cannot be updated by the agent listing it. Interface declarations are not allowed with action semantics. Variable semantics cannot be combined with partial-order reduction.</p>
+      <p>For assume-guarantee generation, divide agents into <code>Group name:</code> blocks and place a formula in at least one group. Every agent needs an <code>INTERFACE</code> list; the coalition in each group formula may name only that group's agents. Assumption transition updates must assign integer constants. Use <strong>Generate group specifications</strong> under STV v1, then load a generated output before generating or verifying it. The generated global and group specifications use <code>asynchronous-variables</code>. See the train assumption example in the example selector.</p>
+      <p><code>SEMANTICS</code>, <code>INTERFACE</code>, and <code>Group</code> are v1 features, not v2 specification syntax.</p>
+    </section>
+
+    <section id="troubleshooting">
+      <h2>Using the workbench</h2>
+      <ul>
+        <li>Choose an example, upload a file, or paste text into <strong>Edit specification</strong>. Loading another specification replaces the editor contents; changes never modify the original file and are lost on reload.</li>
+        <li>Select the intended checker and generate the model before exploring its graphs. Verification can generate models itself; on-the-fly verification does not produce graphs.</li>
+        <li>Syntax highlighting is not validation. If the checker reports an error, check the exact keyword spelling, brackets, action participant counts, initial states, and formula. Checker warnings may also report deadlocks.</li>
+        <li>Large or unbounded state spaces can exceed the workbench's time or size limits. Start with a small example and bound counters and other changing variables.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>
