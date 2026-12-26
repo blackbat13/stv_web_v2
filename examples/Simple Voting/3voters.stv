@@ -1,7 +1,7 @@
 Agent Voter1:
 LOCAL: [Voter1_vote1, Voter1_vote2]
 PERSISTENT: [Voter1_vote1, Voter1_vote2]
-INITIAL: []
+INITIAL: [Voter1_vote1:=0, Voter1_vote2:=0]
 init q0
 voter1vote1: q0 -> q1 [Voter1_vote1:=1]
 shared[2] gv_1_Voter1[gv_1_Voter1]: q1 [Voter1_vote1==1] -> q2
@@ -14,7 +14,7 @@ shared[2] npun_Voter1[pn_Voter1]: q2 -> q3
 Agent Voter2:
 LOCAL: [Voter2_vote1, Voter2_vote2]
 PERSISTENT: [Voter2_vote1, Voter2_vote2]
-INITIAL: []
+INITIAL: [Voter2_vote1:=0, Voter2_vote2:=0]
 init q0
 voter2vote1: q0 -> q1 [Voter2_vote1:=1]
 shared[2] gv_1_Voter2[gv_1_Voter2]: q1 [Voter2_vote1==1] -> q2
@@ -27,7 +27,7 @@ shared[2] npun_Voter2[pn_Voter2]: q2 -> q3
 Agent Voter3:
 LOCAL: [Voter3_vote1, Voter3_vote2]
 PERSISTENT: [Voter3_vote1, Voter3_vote2]
-INITIAL: []
+INITIAL: [Voter3_vote1:=0, Voter3_vote2:=0]
 init q0
 voter3vote1: q0 -> q1 [Voter3_vote1:=1]
 shared[2] gv_1_Voter3[gv_1_Voter3]: q1 [Voter3_vote1==1] -> q2

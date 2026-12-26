@@ -1,10 +1,10 @@
 Agent Train1:
-LOCAL: [Train1_pos]
-INITIAL: [Train1_pos:=1]
-init idle
-shared[2] in_Train1: idle [Train1_pos==1] -> idle [Train1_pos:=2]
-shared[2] out_Train1: idle [Train1_pos==2] -> idle [Train1_pos:=3]
-return_1: idle [Train1_pos==3] -> idle [Train1_pos:=1]    
+LOCAL: [Train1_in]
+INITIAL: [Train1_in:=0]
+init start
+shared[2] in_Train1: start -> in [Train1_in:=1]
+shared[2] out_Train1: in -> out [Train1_in:=0]
+return: out -> start   
 
 Agent Controller:
 LOCAL: []
@@ -12,4 +12,4 @@ init green
 shared[2] in_Train1: green -> red
 shared[2] out_Train1: red -> green
 
-FORMULA: <<Train1>>[](Train1_pos==1 || Train1_pos==2 || Train1_pos==3)
+FORMULA: <<Train1>><>(Train1_in==1)

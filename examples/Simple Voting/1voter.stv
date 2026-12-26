@@ -1,7 +1,7 @@
 Agent Voter1:
 LOCAL: [Voter1_vote1, Voter1_vote2]
 PERSISTENT: [Voter1_vote1, Voter1_vote2]
-INITIAL: []
+INITIAL: [Voter1_vote1:=0, Voter1_vote2:=0]
 init q0
 voter1vote1: q0 -> q1 [Voter1_vote1:=1]
 shared[2] gv_1_Voter1[gv_1_Voter1]: q1 [Voter1_vote1==1] -> q2
