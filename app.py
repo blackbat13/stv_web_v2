@@ -13,6 +13,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 
 ROOT = Path(__file__).resolve().parent
+EXAMPLES_DIR = ROOT / "examples"
 CHECKER = ROOT / "model_checkers" / "stv_v2" / "stv"
 CHECKER_V1 = ROOT / "model_checkers" / "stv_v1" / "stv.pyz"
 MAX_INPUT_SIZE = 2 * 1024 * 1024
@@ -437,7 +438,36 @@ def run_checker(content, verify, formula=None, *, on_the_fly=False, epsilon=Fals
 
 @app.get("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", examples=example_paths())
+
+
+def example_paths():
+    root = EXAMPLES_DIR.resolve()
+    return sorted(
+        (path.relative_to(root).as_posix() for path in root.rglob("*")
+         if path.is_file() and path.suffix.lower() in {".stv", ".txt"}
+         and path.resolve().is_relative_to(root)),
+        key=str.casefold,
+    )
+
+
+@app.get("/api/example")
+def example():
+    name = request.args.get("name", "")
+    if name not in example_paths():
+        return jsonify(error="Example not found. Reload the page to update the list."), 404
+    try:
+        with (EXAMPLES_DIR / name).open("rb") as source:
+            content = source.read(MAX_INPUT_SIZE + 1)
+        if len(content) > MAX_INPUT_SIZE:
+            return jsonify(error="The example must be no larger than 2 MB."), 400
+        text = content.decode("utf-8")
+    except UnicodeDecodeError:
+        return jsonify(error="The example must be UTF-8 text."), 400
+    except OSError:
+        app.logger.exception("Could not read example %s", name)
+        return jsonify(error="Could not read the example. Reload the page and try again."), 500
+    return jsonify(content=text)
 
 
 @app.get("/assets/cytoscape.min.js")

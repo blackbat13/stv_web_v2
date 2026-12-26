@@ -1,7 +1,7 @@
 # STV model workbench
 
 A Flask interface for generating and exploring global and agent-local models with
-STV v1 or v2. Load a UTF-8 specification from a `.txt` or `.stv` file, or write or paste it in the
+STV v1 or v2. Choose an example, load a UTF-8 specification from a `.txt` or `.stv` file, or write or paste it in the
 specification editor, then view or edit the formula before verifying it.
 Generate models to explore them, or select on-the-fly verification to verify
 without generating a global model first. The checker marks strategy transitions in red in the
@@ -54,6 +54,9 @@ flask --app app run
 Open the address printed by Flask. To use another STV v2 binary, set the
 `STV_CHECKER` environment variable to its absolute path before starting Flask.
 A sample specification is in `model_checkers/stv_v2/sample_input/`.
+The example selector lists `.stv` and `.txt` files recursively from `examples/`.
+Add or remove files there and reload the page to update the list. Selecting an
+example replaces the editor contents; edits do not change the original file.
 
 Choose the checker in the sidebar. Switching checkers clears the displayed
 models and results. STV v1 runs with the same Python interpreter as the app;

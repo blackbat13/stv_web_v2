@@ -26,6 +26,11 @@
 
       <div class="section-title"><span>SPECIFICATION</span><span class="section-index">01</span></div>
       <div id="specification-source">
+      <label class="field-label" for="example-select">LOAD AN EXAMPLE</label>
+      <select id="example-select" class="checker-select" {% if not examples %}disabled{% endif %}>
+        <option value="">{% if examples %}Choose an example{% else %}No examples available{% endif %}</option>
+        {% for example in examples %}<option value="{{ example }}">{{ example }}</option>{% endfor %}
+      </select>
       <input id="model-file" class="sr-only" type="file" accept=".txt,.stv,text/plain" aria-label="Choose a model specification file">
       <label class="upload" for="model-file">
         <span class="upload-icon">↑</span>
@@ -34,7 +39,7 @@
         <small>TXT OR STV FILE · UP TO 2 MB</small>
       </label>
       <button id="open-editor" class="button secondary editor-button" type="button">✎ &nbsp; Edit specification</button>
-      <p id="model-source" class="formula-help" role="status">Load a file or write a specification in the editor.</p>
+      <p id="model-source" class="formula-help" role="status">Choose an example, load a file, or write a specification in the editor.</p>
       </div>
       <label class="field-label" for="checker-select">MODEL CHECKER <span>AVAILABLE</span></label>
       <select id="checker-select" class="checker-select"><option value="v2">STV v2</option><option value="v1">STV v1</option></select>

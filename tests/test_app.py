@@ -56,6 +56,39 @@ class RequestTests(unittest.TestCase):
         for formula in ("", "  ", "x\0y", "x" * (MAX_FORMULA_SIZE + 1)):
             self.assertEqual(self.upload(b"model", "verify", formula).status_code, 400)
 
+    def test_examples_are_discovered_on_reload_and_only_listed_files_can_be_loaded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Category").mkdir()
+            example = root / "Category" / "Model & one.stv"
+            example.write_bytes(b"FORMULA: <<A>> F win\n")
+            (root / "notes.md").write_text("not a model", encoding="utf-8")
+            with patch("app.EXAMPLES_DIR", root):
+                page = self.client.get("/").get_data(as_text=True)
+                self.assertIn("Category/Model &amp; one.stv", page)
+                self.assertNotIn("notes.md", page)
+                response = self.client.get("/api/example", query_string={"name": "Category/Model & one.stv"})
+                self.assertEqual(response.get_json()["content"], "FORMULA: <<A>> F win\n")
+                for name in ("../app.py", "notes.md", "missing.stv"):
+                    self.assertEqual(self.client.get("/api/example", query_string={"name": name}).status_code, 404)
+                example.unlink()
+                (root / "new.txt").write_text("new model", encoding="utf-8")
+                page = self.client.get("/").get_data(as_text=True)
+                self.assertNotIn("Model &amp; one.stv", page)
+                self.assertIn("new.txt", page)
+                self.assertEqual(self.client.get("/api/example", query_string={"name": "Category/Model & one.stv"}).status_code, 404)
+
+    def test_example_rejects_invalid_utf8_and_oversized_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "invalid.stv").write_bytes(b"\xff")
+            (root / "large.stv").write_bytes(b"x" * (MAX_INPUT_SIZE + 1))
+            with patch("app.EXAMPLES_DIR", root):
+                for name, message in (("invalid.stv", "UTF-8"), ("large.stv", "2 MB")):
+                    response = self.client.get("/api/example", query_string={"name": name})
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn(message, response.get_json()["error"])
+
     @unittest.skipUnless((ROOT / "node_modules" / "codemirror" / "lib" / "codemirror.js").is_file(), "Requires npm install")
     def test_editor_assets(self):
         for filename in ("codemirror.js", "codemirror.css"):

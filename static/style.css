@@ -52,6 +52,7 @@ button:disabled,select:disabled{cursor:not-allowed;opacity:.5}
 #output-dialog{width:min(900px,96vw);max-width:none;max-height:85vh;border:1px solid #dce5f2;border-radius:12px;padding:24px;color:#1b2b44;box-shadow:0 20px 70px #1b2b4433}#output-dialog::backdrop{background:#15243b99}#output-dialog[open]{display:flex;flex-direction:column;gap:16px}#output-content{min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #dce5f2;border-radius:7px;background:#fafcff;padding:16px;margin:0;font:12px/1.6 Consolas,monospace}#output-dialog .editor-footer .button{margin-left:auto}
 @media(max-width:520px){#output-dialog{padding:14px}}
 .checker-select,#reduction-vars{width:100%;border:1px solid #dce5f2;border-radius:7px;padding:10px;color:#344a6a;background:#fff}
+#example-select{margin-bottom:12px}
 #reduction-vars{resize:vertical;font:11px/1.6 monospace}
 .assumptions{margin-top:16px;padding:0 0 14px;border-bottom:1px solid #e8edf5}.assumptions .field-label{margin-top:10px}.assumption-action{margin-top:8px}
 #bisimulation-dialog{width:min(1400px,96vw);max-width:none;max-height:92vh;border:1px solid #dce5f2;border-radius:12px;padding:24px;color:#1b2b44;box-shadow:0 20px 70px #1b2b4433;overflow:auto}#bisimulation-dialog::backdrop{background:#15243b99}

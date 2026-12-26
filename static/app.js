@@ -1,4 +1,5 @@
 const fileInput = document.querySelector("#model-file");
+const exampleSelect = document.querySelector("#example-select");
 const generateButton = document.querySelector("#generate");
 const verifyButton = document.querySelector("#verify");
 const select = document.querySelector("#graph-select");
@@ -78,6 +79,7 @@ function setBusy(busy) {
   const hasSpecification = !!specificationEditor.getValue().trim();
   const synchronous = checkerSelect.value === "v1" && synchronousSelect.value;
   fileInput.disabled = busy || !!synchronous;
+  exampleSelect.disabled = busy || !!synchronous || exampleSelect.options.length <= 1;
   openEditorButton.disabled = busy || !!synchronous;
   specificationEditor.setOption("readOnly", busy);
   formulaInput.disabled = busy || !!synchronous || !hasSpecification;
@@ -779,6 +781,42 @@ async function submit(action) {
   }
 }
 
+function loadSpecification(text, name, description) {
+  loadingSpecification = true;
+  try {
+    specificationEditor.setValue(text);
+    specificationEditor.clearHistory();
+  } finally {
+    loadingSpecification = false;
+  }
+  sourceName = name;
+  document.querySelector("#file-label").textContent = name;
+  modelSource.textContent = description;
+  selectV1ForSpecification(text);
+  specificationChanged = false;
+  reset();
+  formulaInput.value = extractFormula(text);
+  updateReductionVariables();
+}
+
+exampleSelect.addEventListener("change", async () => {
+  const name = exampleSelect.value;
+  if (!name) return;
+  setBusy(true);
+  try {
+    const response = await fetch(`/api/example?name=${encodeURIComponent(name)}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not load the example.");
+    if (typeof data.content !== "string") throw new Error("The server returned an invalid example.");
+    loadSpecification(data.content, name, `Loaded example ${name}. The original file will not be changed.`);
+  } catch (error) {
+    showError(`Could not load example: ${error.message}`);
+  } finally {
+    exampleSelect.value = "";
+    setBusy(false);
+  }
+});
+
 fileInput.addEventListener("change", async () => {
   const file = fileInput.files[0];
   if (!file) return;
@@ -786,21 +824,7 @@ fileInput.addEventListener("change", async () => {
   try {
     if (file.size > MAX_SPECIFICATION_SIZE) throw new Error("The specification file must be no larger than 2 MB.");
     const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
-    loadingSpecification = true;
-    try {
-      specificationEditor.setValue(text);
-      specificationEditor.clearHistory();
-    } finally {
-      loadingSpecification = false;
-    }
-    sourceName = file.name;
-    document.querySelector("#file-label").textContent = file.name;
-    modelSource.textContent = `Loaded from ${file.name}. The original file will not be changed.`;
-    selectV1ForSpecification(text);
-    specificationChanged = false;
-    reset();
-    formulaInput.value = extractFormula(text);
-    updateReductionVariables();
+    loadSpecification(text, file.name, `Loaded from ${file.name}. The original file will not be changed.`);
   } catch (error) {
     showError(error instanceof TypeError ? "The specification file must be UTF-8 text." : `Could not load file: ${error.message}`);
   } finally {

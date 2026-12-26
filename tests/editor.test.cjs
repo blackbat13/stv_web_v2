@@ -26,7 +26,7 @@ function createApp(requestAnimationFrame = callback => callback()) {
   function element(selector) {
     if (!elements.has(selector)) {
       elements.set(selector, {
-        value: "", _textContent: "", disabled: false, hidden: false, files: [],
+        value: "", _textContent: "", disabled: false, hidden: false, files: [], options: [{}, {}],
         get textContent() { return this._textContent; },
         set textContent(value) { this._textContent = String(value); },
         listeners: {},
@@ -168,6 +168,7 @@ test("synchronous models submit parameters without a specification or formula an
     assert.equal(app.element("#formula").value, formula);
     assert.equal(app.element("#formula").disabled, true);
     assert.equal(app.element("#model-file").disabled, true);
+    assert.equal(app.element("#example-select").disabled, true);
     await app.element("#generate").emit("click");
     await app.element("#verify").emit("click");
     for (const request of app.requests.slice(-2)) {
@@ -184,6 +185,41 @@ test("synchronous models submit parameters without a specification or formula an
   await app.element("#synchronous-model").emit("change");
   assert.equal(app.element("#formula").value, "<<A>><>x==1");
   assert.equal(app.element("#model-file").disabled, false);
+  assert.equal(app.element("#example-select").disabled, false);
+});
+
+test("loading an example updates the editor, checker, formula and stale results", async () => {
+  const app = createApp();
+  app.editor.type("FORMULA: <<A>> F old\nAgent A:\ninit q0");
+  await app.element("#done-editing").emit("click");
+  await app.element("#generate").emit("click");
+  await app.element("#verify").emit("click");
+  const content = "SEMANTICS: asynchronous\nAgent A:\ninit q0\nFORMULA: <<A>> F win";
+  app.context.fetch = async url => {
+    assert.equal(url, "/api/example?name=Category%2Fmodel%20%26%20one.stv");
+    assert.equal(app.element("#example-select").disabled, true);
+    return { ok: true, async json() { return { content }; } };
+  };
+  app.element("#example-select").value = "Category/model & one.stv";
+  await app.element("#example-select").emit("change");
+  assert.equal(app.editor.getValue(), content);
+  assert.equal(app.element("#checker-select").value, "v1");
+  assert.equal(app.element("#formula").value, "<<A>> F win");
+  assert.equal(app.element("#result").hidden, true);
+  assert.equal(app.element("#graph-select").disabled, true);
+  assert.equal(app.element("#example-select").value, "");
+  assert.match(app.element("#model-source").textContent, /original file will not be changed/);
+});
+
+test("an example load failure preserves the current specification", async () => {
+  const app = createApp();
+  app.editor.type("Existing text");
+  app.context.fetch = async () => ({ ok: false, async json() { return { error: "Example not found." }; } });
+  app.element("#example-select").value = "removed.stv";
+  await app.element("#example-select").emit("change");
+  assert.equal(app.editor.getValue(), "Existing text");
+  assert.match(app.element("#error").textContent, /Example not found/);
+  assert.equal(app.element("#example-select").disabled, false);
 });
 
 test("synchronous generation and verification work with an empty editor", async () => {
