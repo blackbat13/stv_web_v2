@@ -2,7 +2,9 @@
 # A pattern is "*" or comma-separated "name=value" terms: an agent name with its local
 # state, or a variable with its integer value.
 
+Voter=start -> Voter=start
+Voter=voted1 -> Voter=voting
+Voter=voted2 -> Voter=voting
 Voter=fin1 -> Voter=voted1
 Voter=fin2 -> Voter=voted2
 Voter=pub -> Voter=fin
-Official=start -> Official=voting
